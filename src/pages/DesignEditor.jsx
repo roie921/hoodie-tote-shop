@@ -384,7 +384,7 @@ function DesignEditorContent({ product }) {
 
           <div
             ref={stageRef}
-            className="relative mx-auto aspect-[6/7] w-full max-w-[600px] overflow-hidden rounded-2xl bg-beige"
+            className="relative mx-auto aspect-6/7 w-full max-w-150 overflow-hidden rounded-2xl bg-beige"
           >
             <img
               src={getMockupImage(product.category, activeSide, options.color.hex)}
@@ -397,7 +397,7 @@ function DesignEditorContent({ product }) {
             />
             <div ref={canvasLayerRef} className="absolute inset-0" />
           </div>
-          <p className="mx-auto mt-3 max-w-[600px] text-sm text-stone">
+          <p className="mx-auto mt-3 max-w-150 text-sm text-stone">
             Тасархай шугамын дотор зургаа байрлуулбал хэвлэхэд хамгийн тохиромжтой.
           </p>
         </div>
