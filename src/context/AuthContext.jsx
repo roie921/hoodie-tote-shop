@@ -1,7 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { AuthContext } from '../hooks/store'
+import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
-
-const AuthContext = createContext(null)
 
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(null)
@@ -10,45 +9,62 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true
+    const request = { current: 0 }
     const loadProfile = async (currentSession) => {
       if (!active) return
+      const ticket = ++request.current
       setSession(currentSession)
+      setProfile((old) => (old?.id === currentSession?.user?.id ? old : null))
       if (!currentSession?.user) {
         setProfile(null)
         setLoading(false)
         return
       }
-      const { data, error } = await supabase.from('profiles')
-        .select('id,full_name,phone,role').eq('id', currentSession.user.id).maybeSingle()
-      if (!active) return
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('id,full_name,phone,role')
+        .eq('id', currentSession.user.id)
+        .maybeSingle()
+      if (!active || ticket !== request.current) return
       if (error) console.error('Profile loading failed:', error.message)
       setProfile(data ?? null)
       setLoading(false)
     }
-    supabase.auth.getSession().then(({ data }) => loadProfile(data.session)).catch(() => setLoading(false))
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, newSession) => {
-
-      setTimeout(() => { if (active) loadProfile(newSession) }, 0)
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, newSession) => {
+      setTimeout(() => {
+        if (active) loadProfile(newSession)
+      }, 0)
     })
-    return () => { active = false; subscription.unsubscribe() }
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
   }, [])
 
   const refreshProfile = async () => {
     if (!session?.user) return
-    const { data, error } = await supabase.from('profiles')
-      .select('id,full_name,phone,role').eq('id', session.user.id).maybeSingle()
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('id,full_name,phone,role')
+      .eq('id', session.user.id)
+      .maybeSingle()
     if (!error) setProfile(data)
   }
 
   return (
-    <AuthContext.Provider value={{ session, user: session?.user ?? null, profile, loading, isAdmin: profile?.role === 'admin', refreshProfile }}>
+    <AuthContext.Provider
+      value={{
+        session,
+        user: session?.user ?? null,
+        profile,
+        loading,
+        isAdmin: profile?.id === session?.user?.id && profile?.role === 'admin',
+        refreshProfile,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   )
-}
-
-export function useAuth() {
-  const context = useContext(AuthContext)
-  if (!context) throw new Error('useAuth must be used inside AuthProvider')
-  return context
 }

@@ -1,41 +1,34 @@
 import { Link } from 'react-router-dom'
+import { useUI } from '../hooks/useUI'
 import siteInfo from '../data/siteInfo'
-
-const currentYear = new Date().getFullYear()
-
-function Footer() {
+const year = new Date().getFullYear()
+export function Contact() {
+  const { t } = useUI()
   return (
-    <footer className="border-t border-sand bg-beige">
-      <div className="mx-auto grid max-w-7xl gap-10 px-6 py-14 md:grid-cols-3">
-        <div>
-          <p className="text-lg font-semibold">{siteInfo.name}</p>
-          <p className="mt-3 max-w-xs text-sm text-stone">{siteInfo.description}</p>
+    <div className="flex flex-wrap gap-5 font-medium text-sm">
+      <a href={'mailto:' + siteInfo.email}>{siteInfo.email}</a>
+      <a href={'tel:' + siteInfo.phone.replaceAll(' ', '')}>{siteInfo.phone}</a>
+      <span>{t('Улаанбаатар, Монгол', 'Ulaanbaatar, Mongolia')}</span>
+    </div>
+  )
+}
+export default function Footer() {
+  const { t } = useUI()
+  return (
+    <footer className="border-t border-sand mt-20">
+      <div className="wrap py-10 flex flex-wrap items-center justify-between gap-6">
+        <Link className="brand" to="/">
+          AG<span>.</span>
+        </Link>
+        <div className="flex flex-wrap gap-5 text-sm">
+          <Link to="/products">{t('products')}</Link>
+          <Link to="/#about">{t('about')}</Link>
+          <Link to="/login">{t('login')}</Link>
+          <Link to="/register">{t('register')}</Link>
         </div>
-
-        <div>
-          <p className="text-sm font-medium">Цэс</p>
-          <ul className="mt-3 space-y-2 text-sm text-stone">
-            <li><Link to="/" className="hover:text-ink">Нүүр</Link></li>
-            <li><Link to="/products" className="hover:text-ink">Бүтээгдэхүүн</Link></li>
-            <li><Link to="/cart" className="hover:text-ink">Сагс</Link></li>
-          </ul>
-        </div>
-
-        <div>
-          <p className="text-sm font-medium">Холбоо барих</p>
-          <ul className="mt-3 space-y-2 text-sm text-stone">
-            <li>Утас: {siteInfo.phone}</li>
-            <li>И-мэйл: {siteInfo.email}</li>
-            <li>Хаяг: {siteInfo.address}</li>
-          </ul>
-        </div>
-      </div>
-
-      <div className="border-t border-sand py-5 text-center text-xs text-stone">
-        © {currentYear} {siteInfo.name}. Бүх эрх хуулиар хамгаалагдсан.
+        <Contact />
+        <small>© {year} AG</small>
       </div>
     </footer>
   )
 }
-
-export default Footer

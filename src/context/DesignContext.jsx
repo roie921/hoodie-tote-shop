@@ -1,9 +1,12 @@
-import { createContext, useContext, useState } from 'react'
-
-const DesignContext = createContext(null)
+import { DesignContext, useAuth } from '../hooks/store'
+import { useState } from 'react'
 
 export function DesignProvider({ children }) {
-  const [designs, setDesigns] = useState({})
+  const { user } = useAuth()
+  const [saved, setDesigns] = useState({})
+  const designs = Object.fromEntries(
+    Object.entries(saved).filter(([, d]) => !d.owner || d.owner === user?.id),
+  )
 
   const saveDesign = (productId, design) => {
     setDesigns((current) => {
@@ -12,19 +15,11 @@ export function DesignProvider({ children }) {
       if (!design.images.front && !design.images.back) {
         delete next[productId]
       } else {
-        next[productId] = design
+        next[productId] = { ...design, owner: user?.id }
       }
       return next
     })
   }
 
-  return (
-    <DesignContext.Provider value={{ designs, saveDesign }}>
-      {children}
-    </DesignContext.Provider>
-  )
-}
-
-export function useDesigns() {
-  return useContext(DesignContext)
+  return <DesignContext.Provider value={{ designs, saveDesign }}>{children}</DesignContext.Provider>
 }

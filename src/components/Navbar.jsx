@@ -1,40 +1,121 @@
+import { useCart, useAuth } from '../hooks/store'
 import { useState } from 'react'
-import { Link, NavLink, useNavigate } from 'react-router-dom'
-import siteInfo from '../data/siteInfo'
-import { useCart } from '../context/CartContext'
-import { useAuth } from '../context/AuthContext'
+import { Link, NavLink, useNavigate, useLocation } from 'react-router-dom'
+import { Menu, X, Moon, Sun, ShoppingBag, UserRound, Globe, LogOut } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
+import { useUI } from '../hooks/useUI'
 
-const navLinks = [
-  { to: '/', label: 'Нүүр' },
-  { to: '/products', label: 'Бүтээгдэхүүн' },
-  { to: '/cart', label: 'Сагс' },
-]
 export default function Navbar() {
-  const [menuOpen,setMenuOpen] = useState(false)
+  const [open, setOpen] = useState(false)
   const { totalCount } = useCart()
-  const { user,isAdmin,profile } = useAuth()
+  const { user, isAdmin } = useAuth()
   const navigate = useNavigate()
-  const logout = async () => {
+  const { pathname, hash } = useLocation()
+  const { lang, setLang, dark, setDark, t } = useUI()
+  const close = () => setOpen(false)
+  async function logout() {
     const { error } = await supabase.auth.signOut()
-    if (error) { window.alert('Гарахад алдаа гарлаа: ' + error.message); return }
-    setMenuOpen(false)
+    if (error) return window.alert(t('error'))
+    close()
     navigate('/')
   }
-  const linkClass = ({isActive}) => `text-sm transition hover:text-ink ${isActive ? 'font-medium text-ink' : 'text-stone'}`
-  const links = <>
-    {navLinks.map(link=><NavLink key={link.to} to={link.to} end={link.to === '/'} className={linkClass} onClick={()=>setMenuOpen(false)}>{link.label}{link.to === '/cart' && totalCount > 0 && ` (${totalCount})`}</NavLink>)}
-    {isAdmin && <NavLink to="/admin/products" className={linkClass} onClick={()=>setMenuOpen(false)}>Удирдлага</NavLink>}
-    {user ? <><span className="text-sm text-stone">{profile?.full_name || user.email}</span><button type="button" onClick={logout} className="text-left text-sm underline">Гарах</button></> : <><NavLink to="/login" className={linkClass} onClick={()=>setMenuOpen(false)}>Нэвтрэх</NavLink><NavLink to="/register" className="rounded-lg bg-ink px-4 py-2 text-sm text-white" onClick={()=>setMenuOpen(false)}>Бүртгүүлэх</NavLink></>}
-  </>
-  return <header className="sticky top-0 z-30 border-b border-sand bg-white">
-    <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
-      <Link to="/" className="text-lg font-semibold tracking-wide">{siteInfo.name}</Link>
-      <nav className="hidden items-center gap-7 md:flex">{links}</nav>
-      <button type="button" aria-label={menuOpen?'Цэс хаах':'Цэс нээх'} className="md:hidden" onClick={()=>setMenuOpen(!menuOpen)}>
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d={menuOpen?'M6 6l12 12M18 6L6 18':'M4 7h16M4 12h16M4 17h16'} /></svg>
-      </button>
-    </div>
-    {menuOpen && <nav className="flex flex-col gap-4 border-t border-sand px-6 py-4 md:hidden">{links}</nav>}
-  </header>
+  const links = (
+    <>
+      {['home', 'products', 'album', 'about', 'contact'].map((key, i) => {
+        const url = i === 0 ? '/' : i === 1 ? '/products' : '/#' + key
+        return (
+          <Link
+            key={key}
+            to={url}
+            onClick={close}
+            className={
+              url === pathname + hash || (i === 1 && pathname.startsWith('/products/')) ? 'current' : ''
+            }
+          >
+            {t(key)}
+          </Link>
+        )
+      })}
+      {isAdmin && (
+        <NavLink to="/admin/products" onClick={close}>
+          {t('admin')}
+        </NavLink>
+      )}
+    </>
+  )
+  return (
+    <header className="topbar">
+      <div className="wrap flex items-center justify-between gap-3">
+        <Link to="/" className="brand" onClick={close}>
+          AG<span>.</span>
+        </Link>
+        <nav className="navlinks hidden lg:flex">{links}</nav>
+        <div className="flex items-center gap-1 sm:gap-3">
+          <button
+            className="icon gap-1 text-sm font-semibold"
+            aria-label={lang === 'mn' ? 'English' : 'Монгол'}
+            onClick={() => setLang(lang === 'mn' ? 'en' : 'mn')}
+          >
+            <Globe size={17} />
+            {lang.toUpperCase()}
+          </button>
+          <button
+            className="icon"
+            aria-label={dark ? t('Гэрэлтэй горим', 'Light mode') : t('Харанхуй горим', 'Dark mode')}
+            onClick={() => setDark(!dark)}
+          >
+            {dark ? <Sun /> : <Moon />}
+          </button>
+          <span className="mx-1 hidden h-5 border-l border-sand sm:block" />
+          <Link
+            className="icon"
+            to={user ? '/orders' : '/login'}
+            onClick={close}
+            aria-label={user ? t('orders') : t('login')}
+          >
+            <UserRound />
+          </Link>
+          {user && (
+            <button className="icon hidden lg:flex" onClick={logout} aria-label={t('logout')}>
+              <LogOut />
+            </button>
+          )}
+          <Link
+            to="/cart"
+            className="icon relative"
+            onClick={close}
+            aria-label={t('cart') + ' ' + totalCount}
+          >
+            <ShoppingBag />
+            <span className="counter">{totalCount}</span>
+          </Link>
+          <button
+            className="icon ml-1 lg:hidden"
+            aria-expanded={open}
+            aria-label={t('Цэс', 'Menu')}
+            onClick={() => setOpen(!open)}
+          >
+            {open ? <X /> : <Menu />}
+          </button>
+        </div>
+      </div>
+      {open && (
+        <nav className="wrap navlinks flex flex-col py-6 lg:hidden">
+          {links}
+          <Link onClick={close} to={user ? '/orders' : '/login'}>
+            {user ? t('orders') : t('login')}
+          </Link>
+          {user ? (
+            <button className="text-left" onClick={logout}>
+              {t('logout')}
+            </button>
+          ) : (
+            <Link to="/register" onClick={close}>
+              {t('register')}
+            </Link>
+          )}
+        </nav>
+      )}
+    </header>
+  )
 }

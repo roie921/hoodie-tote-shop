@@ -1,68 +1,116 @@
-export const HOODIE_SIZES = ['S', 'M', 'L', 'XL', 'XXL']
-
-export const CATEGORIES = [
-  { id: 'all', name: 'Бүгд' },
-  { id: 'hoodie', name: 'Худи' },
-  { id: 'tote', name: 'Даавуун цүнх' },
-]
-
-const hoodieColors = [
-  { id: 'black', name: 'Хар', hex: '#1c1c1c' },
-  { id: 'white', name: 'Цагаан', hex: '#f4f4f2' },
-  { id: 'gray', name: 'Саарал', hex: '#9a9a9a' },
-  { id: 'beige', name: 'Цайвар шаргал', hex: '#e2d6c2' },
-]
-
-const toteColors = [
-  { id: 'natural', name: 'Байгалийн өнгө', hex: '#eadfca' },
-  { id: 'black', name: 'Хар', hex: '#1c1c1c' },
-  { id: 'gray', name: 'Саарал', hex: '#9a9a9a' },
-]
-
-export const products = [
-  {
-    id: 'classic-hoodie',
-    category: 'hoodie',
-    name: 'Классик худи',
-    price: 89000,
-    description:
-      'Зузаан, зөөлөн хөвөн даавуугаар хийсэн өдөр тутмын худи. Урд талдаа халаастай, толгойн малгайтай. Лого, зургаа урд болон ар талд нь байрлуулах боломжтой.',
-    colors: hoodieColors,
-  },
-  {
-    id: 'oversize-hoodie',
-    category: 'hoodie',
-    name: 'Оверсайз худи',
-    price: 99000,
-    description:
-      'Сул, чөлөөтэй загвартай оверсайз худи. Багийн хувцас болон өөрийн брэндийн бүтээгдэхүүнд тохиромжтой. Өөрийн загвараа урд болон ар талд хэвлүүлнэ.',
-    colors: hoodieColors,
-  },
-  {
-    id: 'canvas-tote',
-    category: 'tote',
-    name: 'Даавуун цүнх',
-    price: 25000,
-    description:
-      'Бат бөх зузаан даавуугаар урласан өдөр тутмын цүнх. Дэлгүүр, сургууль, ажилдаа авч явахад тохиромжтой. Логогоо хоёр талд нь хэвлүүлнэ.',
-    colors: toteColors,
-  },
-  {
-    id: 'large-tote',
-    category: 'tote',
-    name: 'Том даавуун цүнх',
-    price: 32000,
-    description:
-      'Өргөн багтаамжтай, урт бариултай том даавуун цүнх. Ном, зөөврийн компьютер болон өдөр тутмын хэрэгсэлд зориулав.',
-    colors: toteColors,
-  },
-]
-
-export function getProductById(id) {
-  return products.find((product) => product.id === id)
+export const sizes = ['S', 'M', 'L', 'XL', 'XXL']
+export const palette = {
+  hoodie: ['black', 'green', 'white', 'gray', 'beige'],
+  't-shirt': ['white', 'black', 'green'],
+  polo: ['green', 'black', 'white'],
+  tote: ['natural', 'burgundy', 'gray', 'black'],
 }
-
-export function getCategoryName(categoryId) {
-  const category = CATEGORIES.find((item) => item.id === categoryId)
-  return category ? category.name : ''
+export const categories = Object.keys(palette)
+export const colors = {
+  black: ['Хар', '#202120'],
+  white: ['Цагаан', '#f4f4f2'],
+  green: ['Ойн ногоон', '#18392b'],
+  gray: ['Саарал', '#aaa6a1'],
+  beige: ['Шаргал', '#e2d6c2'],
+  natural: ['Байгалийн өнгө', '#ead4b8'],
+  burgundy: ['Хүрэн улаан', '#640f28'],
+}
+// Preview only. SQL inventory always takes precedence.
+const samples = [
+  [
+    'classic-hoodie',
+    'hoodie',
+    'Классик худи',
+    'Classic hoodie',
+    89000,
+    'Зөөлөн хөвөн даавуун худи. Урд талдаа халаастай.',
+    'Soft cotton hoodie with a front pouch pocket.',
+  ],
+  [
+    'classic-t-shirt',
+    't-shirt',
+    'Классик футболк',
+    'Classic T-shirt',
+    35000,
+    'Дугуй захтай, өдөр тутмын хөвөн футболк.',
+    'Everyday cotton tee with a classic crew neck.',
+  ],
+  [
+    'classic-polo',
+    'polo',
+    'Классик поло цамц',
+    'Classic polo',
+    55000,
+    'Товчтой зах, богино ханцуйтай поло цамц.',
+    'Short sleeves with a button placket and soft collar.',
+  ],
+  [
+    'canvas-tote',
+    'tote',
+    'Даавуун цүнх',
+    'Canvas tote',
+    25000,
+    'Өдөр тутам хэрэглэх урт бариултай цүнх.',
+    'Sturdy everyday canvas tote with long handles.',
+  ],
+  [
+    'oversize-hoodie',
+    'hoodie',
+    'Оверсайз худи',
+    'Oversized hoodie',
+    99000,
+    'Сул, чөлөөтэй загвартай худи.',
+    'Relaxed fit hoodie with extra room for layering.',
+  ],
+  [
+    'oversize-t-shirt',
+    't-shirt',
+    'Оверсайз футболк',
+    'Oversized T-shirt',
+    42000,
+    'Өргөн мөртэй, сул загварын футболк.',
+    'Roomy T-shirt with relaxed shoulders.',
+  ],
+  [
+    'team-polo',
+    'polo',
+    'Багийн поло цамц',
+    'Team polo',
+    62000,
+    'Байгууллага, хамт олны логог хэвлэхэд тохиромжтой.',
+    'A team polo for staff and event logos.',
+  ],
+  [
+    'large-tote',
+    'tote',
+    'Том даавуун цүнх',
+    'Large tote',
+    32000,
+    'Ном, компьютер багтах өргөн загвар.',
+    'Roomy tote for books and a laptop.',
+  ],
+]
+export function previewRows() {
+  return samples.map(([slug, type, name, name_en, price, description, description_en]) => ({
+    slug,
+    name,
+    name_en,
+    price,
+    description,
+    description_en,
+    is_active: true,
+    categories: { slug: type, is_active: true },
+    preview: true,
+    product_variants: palette[type].flatMap((key) =>
+      (type === 'tote' ? [null] : sizes).map((size) => ({
+        id: `preview-${slug}-${key}-${size}`,
+        size,
+        color_key: key,
+        color_name: colors[key][0],
+        color_hex: colors[key][1],
+        is_active: true,
+        stock_quantity: 20,
+      })),
+    ),
+  }))
 }

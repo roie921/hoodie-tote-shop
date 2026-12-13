@@ -1,82 +1,73 @@
-import { HOODIE_SIZES } from '../data/products'
-
-function ProductOptions({ product, options }) {
-  const { colorId, setColorId, color, size, setSize, quantity, setQuantity } = options
-
-  const optionButton = (isSelected) =>
-    `min-w-12 rounded-full border px-4 py-2 text-sm transition ${
-      isSelected ? 'border-ink bg-ink text-white' : 'border-sand hover:border-ink'
-    }`
-
+import { sizes } from '../data/products'
+import { useUI } from '../hooks/useUI'
+export default function ProductOptions({ product, options: o }) {
+  const { t } = useUI()
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 text-sm">
       <div>
-        <p className="text-sm font-medium">
-          Өнгө: <span className="font-normal text-stone">{color.name}</span>
+        <p className="font-semibold">
+          {t('color')} · <span className="text-stone font-normal capitalize">{o.color.name}</span>
         </p>
-        <div className="mt-3 flex flex-wrap gap-3">
-          {product.colors.map((item) => (
+        <div className="mt-3 flex gap-4 p-1">
+          {product.colors.map((c) => (
             <button
-              key={item.id}
-              type="button"
-              title={item.name}
-              aria-label={item.name}
-              onClick={() => setColorId(item.id)}
-              className={`h-9 w-9 rounded-full border transition ${
-                item.id === colorId
-                  ? 'border-ink ring-2 ring-ink ring-offset-2'
-                  : 'border-sand hover:border-ink'
-              }`}
-              style={{ backgroundColor: item.hex }}
+              key={c.id}
+              aria-label={c.name}
+              title={c.name}
+              aria-pressed={c.id === o.colorId}
+              onClick={() => o.setColorId(c.id)}
+              className="swatch"
+              style={{ background: c.hex }}
             />
           ))}
         </div>
       </div>
-
-      {product.category === 'hoodie' && (
+      {product.category !== 'tote' && (
         <div>
-          <p className="text-sm font-medium">Хэмжээ</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {HOODIE_SIZES.map((item) => (
+          <p className="font-semibold">{t('size')}</p>
+          <div className="flex flex-wrap gap-2 mt-3">
+            {sizes.map((s) => (
               <button
-                key={item}
-                type="button"
-                onClick={() => setSize(item)}
-                className={optionButton(item === size)}
+                className="chip"
+                key={s}
+                disabled={!o.availableSizes.includes(s)}
+                aria-pressed={s === o.size}
+                onClick={() => o.setSize(s)}
               >
-                {item}
+                {s}
               </button>
             ))}
           </div>
         </div>
       )}
-
-      <div>
-        <p className="text-sm font-medium">Тоо ширхэг</p>
-        <div className="mt-3 inline-flex items-center rounded-full border border-sand">
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="inline-flex border border-sand rounded-xl items-center">
           <button
-            type="button"
-            aria-label="Тоо ширхэг хасах"
-            disabled={quantity <= 1}
-            onClick={() => setQuantity(quantity - 1)}
-            className="h-10 w-10 text-lg transition hover:text-stone disabled:opacity-30"
+            className="icon"
+            aria-label={t('Хасах', 'Decrease')}
+            disabled={o.quantity <= 1}
+            onClick={() => o.setQuantity(o.quantity - 1)}
           >
             −
           </button>
-          <span className="w-10 text-center text-sm">{quantity}</span>
+          <span className="w-9 text-center">{o.quantity}</span>
           <button
-            type="button"
-            aria-label="Тоо ширхэг нэмэх"
-            disabled={quantity >= 99}
-            onClick={() => setQuantity(quantity + 1)}
-            className="h-10 w-10 text-lg transition hover:text-stone disabled:opacity-30"
+            className="icon"
+            aria-label={t('Нэмэх', 'Increase')}
+            disabled={o.quantity >= Math.min(99, o.stock)}
+            onClick={() => o.setQuantity(o.quantity + 1)}
           >
             +
           </button>
         </div>
+        <span className="text-stone">
+          {product.preview
+            ? t('Жишээ бараа · захиалах боломжгүй', 'Preview only · ordering unavailable')
+            : o.stock
+              ? t('stock') + ' ' + o.stock
+              : t('sold')}
+        </span>
       </div>
     </div>
   )
 }
-
-export default ProductOptions

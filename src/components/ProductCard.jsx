@@ -1,41 +1,47 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ArrowUpRight } from 'lucide-react'
+import { useUI } from '../hooks/useUI'
 import ProductMockup from './ProductMockup'
-import { getCategoryName } from '../data/products'
 import { formatPrice } from '../utils/format'
-
-function ProductCard({ product }) {
-  const firstColor = product.colors[0]
-
+export default function ProductCard({ product: p, design = false }) {
+  const { t } = useUI()
+  const [selected, select] = useState()
+  const color =
+    p.colors.find((c) => c.id === selected) ||
+    p.colors.find((c) => p.variants.some((v) => v.color_key === c.id && v.stock_quantity)) ||
+    p.colors[0]
+  const to = `/products/${p.id}${design ? '/design' : ''}?color=${color.id}`
   return (
-    <Link to={`/products/${product.id}`} className="group block">
-      <div className="rounded-2xl bg-beige p-6 transition group-hover:bg-sand">
-        <ProductMockup
-          category={product.category}
-          colorHex={firstColor.hex}
-          alt={product.name}
-        />
-      </div>
-
-      <div className="mt-4 flex items-start justify-between gap-4">
-        <div>
-          <h3 className="font-medium">{product.name}</h3>
-          <p className="mt-1 text-sm text-stone">{getCategoryName(product.category)}</p>
+    <article className="min-w-0">
+      <Link className="photo studio relative" to={to}>
+        <ProductMockup category={p.category} color={color.id} alt={p.name} />
+        {p.preview || !p.variants.some((v) => v.stock_quantity) ? (
+          <span className="absolute left-2 top-2 rounded-full bg-[var(--paper)] px-3 py-1 text-xs">
+            {p.preview ? t('Жишээ', 'Preview') : t('sold')}
+          </span>
+        ) : null}
+      </Link>
+      <Link to={to} className="mt-4 flex justify-between gap-2 font-semibold sm:text-lg">
+        {p.name}
+        <ArrowUpRight className="shrink-0" size={18} />
+      </Link>
+      <div className="mt-2 flex flex-wrap justify-between items-center gap-2">
+        <span className="font-medium">{formatPrice(p.price)}</span>
+        <div className="flex gap-2.5 p-1">
+          {p.colors.map((c) => (
+            <button
+              key={c.id}
+              title={c.name}
+              aria-label={c.name}
+              aria-pressed={color.id === c.id}
+              className="swatch mini"
+              style={{ background: c.hex }}
+              onClick={() => select(c.id)}
+            />
+          ))}
         </div>
-        <p className="font-medium">{formatPrice(product.price)}</p>
       </div>
-
-      <div className="mt-3 flex gap-2">
-        {product.colors.map((color) => (
-          <span
-            key={color.id}
-            title={color.name}
-            className="h-4 w-4 rounded-full border border-sand"
-            style={{ backgroundColor: color.hex }}
-          />
-        ))}
-      </div>
-    </Link>
+    </article>
   )
 }
-
-export default ProductCard

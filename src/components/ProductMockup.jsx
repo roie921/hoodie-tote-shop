@@ -1,22 +1,14 @@
 import { getMockupImage } from '../utils/mockups'
-
-function ProductMockup({ category, colorHex, side = 'front', overlay = null, alt }) {
+export default function ProductMockup({ category, color, side = 'front', overlay, alt }) {
   return (
     <div className="relative aspect-6/7 w-full">
       <img
-        src={getMockupImage(category, side, colorHex)}
+        loading="lazy"
+        src={getMockupImage(category, side, color)}
         alt={alt}
         className="absolute inset-0 h-full w-full object-contain"
       />
-      {overlay && (
-        <img
-          src={overlay}
-          alt="Таны загвар"
-          className="absolute inset-0 h-full w-full object-contain"
-        />
-      )}
+      {overlay && <img src={overlay} alt="" className="absolute inset-0 h-full w-full" />}
     </div>
   )
 }
-
-export default ProductMockup

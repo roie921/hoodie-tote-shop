@@ -1,146 +1,92 @@
+import { useProducts, useCart, useDesigns } from '../hooks/store'
 import { useState } from 'react'
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import Notice from '../components/Notice'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { PenTool, ShoppingBag } from 'lucide-react'
+import { useUI } from '../hooks/useUI'
+import { formatPrice } from '../utils/format'
 import ProductMockup from '../components/ProductMockup'
 import ProductOptions from '../components/ProductOptions'
-import { useCart } from '../context/CartContext'
-import { useDesigns } from '../context/DesignContext'
-import { getCategoryName } from '../data/products'
-import { useProducts } from '../context/ProductContext'
 import useProductOptions, { buildOptionsQuery } from '../hooks/useProductOptions'
-import { formatPrice } from '../utils/format'
-import { primaryButton, secondaryButton } from '../utils/styles'
+import NotFound from './NotFound'
 
-const SIDES = [
-  { id: 'front', label: 'Урд тал' },
-  { id: 'back', label: 'Ар тал' },
-]
-
-function ProductDetail() {
+export default function ProductDetail() {
   const { productId } = useParams()
-  const { getProductById, loading, error } = useProducts()
+  const { getProductById, loading } = useProducts()
+  const { t } = useUI()
   const product = getProductById(productId)
-
-  if (loading) return <main className="mx-auto max-w-7xl px-6 py-24">Бүтээгдэхүүн ачаалж байна...</main>
-  if (error) return <main className="mx-auto max-w-7xl px-6 py-24 text-red-700">Өгөгдөл татахад алдаа гарлаа: {error}</main>
-
-  if (!product) {
-    return (
-      <main className="mx-auto max-w-7xl px-6 py-24 text-center">
-        <h1 className="text-3xl font-semibold">Бүтээгдэхүүн олдсонгүй</h1>
-        <Link to="/products" className={`mt-8 inline-block ${primaryButton}`}>
-          Бүтээгдэхүүн рүү буцах
-        </Link>
-      </main>
-    )
-  }
-
-  return <ProductDetailContent key={product.id} product={product} />
+  if (loading) return <main className="wrap py-20">{t('loading')}</main>
+  return product ? <ProductDetailContent key={product.id} product={product} /> : <NotFound />
 }
-
 function ProductDetailContent({ product }) {
-  const navigate = useNavigate()
+  const { t } = useUI()
   const { addItem } = useCart()
   const { designs } = useDesigns()
-  const [searchParams] = useSearchParams()
+  const [search] = useSearchParams()
   const options = useProductOptions(product, {
-    colorId: searchParams.get('color'),
-    size: searchParams.get('size'),
-    quantity: searchParams.get('quantity'),
+    colorId: search.get('color'),
+    size: search.get('size'),
+    quantity: search.get('quantity'),
   })
   const [side, setSide] = useState('front')
-  const [notice, setNotice] = useState(null)
-
-  const savedDesign = designs[product.id]
-
-  const handleAddToCart = () => {
-    addItem(product, options, savedDesign ? savedDesign.images : null)
-    setNotice({ type: 'success', text: 'Бүтээгдэхүүн сагсанд нэмэгдлээ.' })
-  }
-
-  const handleOpenEditor = () => {
-    navigate(`/products/${product.id}/design?${buildOptionsQuery(options)}`)
-  }
-
+  const [added, setAdded] = useState(false)
+  const design = designs[product.id]
   return (
-    <main className="mx-auto max-w-7xl px-6 py-10">
-      <Link to="/products" className="text-sm text-stone transition hover:text-ink">
-        ← Бүх бүтээгдэхүүн
+    <main className="wrap py-9">
+      <Link className="more" to="/products">
+        ← {t('products')}
       </Link>
-
-      <div className="mt-6 grid gap-12 lg:grid-cols-2">
-        {/* Images */}
+      <div className="grid mt-6 gap-9 lg:grid-cols-2 lg:gap-16">
         <div>
-          <div className="rounded-2xl bg-beige p-8">
+          <div className="studio px-[11%] py-7">
             <ProductMockup
               category={product.category}
-              colorHex={options.color.hex}
               side={side}
-              overlay={savedDesign ? savedDesign.images[side] : null}
-              alt={`${product.name}, ${options.color.name}`}
+              color={options.colorId}
+              alt={product.name}
+              overlay={design?.images[side]}
             />
           </div>
-
-          <div className="mt-4 grid grid-cols-2 gap-4">
-            {SIDES.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setSide(item.id)}
-                className={`rounded-xl border bg-beige p-3 text-center text-sm transition ${
-                  side === item.id ? 'border-ink' : 'border-transparent hover:border-sand'
-                }`}
-              >
-                <div className="mx-auto w-24">
-                  <ProductMockup
-                    category={product.category}
-                    colorHex={options.color.hex}
-                    side={item.id}
-                    overlay={savedDesign ? savedDesign.images[item.id] : null}
-                    alt={item.label}
-                  />
-                </div>
-                <span className="mt-2 block">{item.label}</span>
+          <div className="flex gap-3 mt-4 justify-center">
+            {['front', 'back'].map((k) => (
+              <button className="chip" key={k} aria-pressed={side === k} onClick={() => setSide(k)}>
+                {t(k)}
               </button>
             ))}
           </div>
         </div>
-
-        {/* Info */}
-        <div>
-          <p className="text-sm uppercase tracking-[0.2em] text-stone">
-            {getCategoryName(product.category)}
-          </p>
-          <h1 className="mt-2 text-3xl font-semibold md:text-4xl">{product.name}</h1>
-          <p className="mt-3 text-2xl">{formatPrice(product.price)}</p>
-          <p className="mt-6 text-stone">{product.description}</p>
-
-          <div className="mt-8">
-            <ProductOptions product={product} options={options} />
+        <div className="lg:pt-8 space-y-6 max-w-xl">
+          <span className="kicker">{t(product.category)}</span>
+          <h1 className="title">{product.name}</h1>
+          <p className="text-2xl font-medium">{formatPrice(product.price)}</p>
+          <p className="text-stone leading-relaxed">{product.description}</p>
+          <ProductOptions product={product} options={options} />
+          <div className="grid gap-3">
+            <Link
+              className="btn primary"
+              to={`/products/${product.id}/design?${buildOptionsQuery(options)}`}
+            >
+              <PenTool />
+              {design ? t('Загвараа засах', 'Edit design') : t('custom')}
+            </Link>
+            <button
+              className="btn secondary"
+              disabled={!options.stock}
+              onClick={() => setAdded(addItem(product, options, design?.images))}
+            >
+              <ShoppingBag />
+              {t('add')}
+            </button>
           </div>
-
-          {savedDesign && (
-            <p className="mt-6 text-sm text-stone">
-              Таны хадгалсан загвар зураг дээр харагдаж байна. Сагсанд нэмэхэд загвар хамт орно.
+          {added && (
+            <p role="status">
+              {t('added')}{' '}
+              <Link to="/cart" className="more">
+                {t('cart')} →
+              </Link>
             </p>
           )}
-
-          <div className="mt-6">
-            <Notice notice={notice} />
-          </div>
-
-          <div className="mt-6 flex flex-wrap gap-4">
-            <button type="button" onClick={handleAddToCart} className={primaryButton}>
-              Сагсанд нэмэх
-            </button>
-            <button type="button" onClick={handleOpenEditor} className={secondaryButton}>
-              Загвараа өөрчлөх
-            </button>
-          </div>
         </div>
       </div>
     </main>
   )
 }
-
-export default ProductDetail

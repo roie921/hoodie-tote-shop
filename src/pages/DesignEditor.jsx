@@ -1,20 +1,18 @@
+import { useCart, useDesigns, useProducts } from '../hooks/store'
+import { useUI } from '../hooks/useUI'
+import { constrain, cutout } from '../utils/artwork'
+import { Upload, Eraser } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Canvas, FabricImage } from 'fabric'
 import Notice from '../components/Notice'
 import ProductMockup from '../components/ProductMockup'
 import ProductOptions from '../components/ProductOptions'
-import { useCart } from '../context/CartContext'
-import { useDesigns } from '../context/DesignContext'
-import { useProducts } from '../context/ProductContext'
 import useProductOptions, { buildOptionsQuery } from '../hooks/useProductOptions'
 import { CANVAS_HEIGHT, CANVAS_WIDTH, getMockupImage, getPrintArea } from '../utils/mockups'
 import { primaryButton, secondaryButton } from '../utils/styles'
 
-const SIDES = [
-  { id: 'front', label: 'Урд тал' },
-  { id: 'back', label: 'Ар тал' },
-]
+const SIDES = [{ id: 'front' }, { id: 'back' }]
 
 const ALLOWED_TYPES = ['image/png', 'image/jpeg', 'image/svg+xml']
 const MAX_FILE_SIZE = 5 * 1024 * 1024 // 5 MB
@@ -31,9 +29,9 @@ function styleObject(object) {
     cornerSize: 12,
     touchCornerSize: 28,
     transparentCorners: false,
-    cornerColor: '#111111',
+    cornerColor: '#228B22',
     cornerStyle: 'circle',
-    borderColor: '#111111',
+    borderColor: '#228B22',
     padding: 4,
   })
   // Only the corner handles are used, so the image keeps its proportions.
@@ -55,19 +53,19 @@ function exportSide(canvas, multiplier) {
 
 // Finds the product from the URL, then shows the editor.
 function DesignEditor() {
+  const { t } = useUI()
   const { productId } = useParams()
-  const { getProductById, loading, error } = useProducts()
+  const { getProductById, loading } = useProducts()
   const product = getProductById(productId)
 
-  if (loading) return <main className="mx-auto max-w-7xl px-6 py-24">Бүтээгдэхүүн ачаалж байна...</main>
-  if (error) return <main className="mx-auto max-w-7xl px-6 py-24 text-red-700">Өгөгдөл татахад алдаа гарлаа: {error}</main>
+  if (loading) return <main className="mx-auto max-w-7xl px-6 py-24">{t('loading')}</main>
 
   if (!product) {
     return (
       <main className="mx-auto max-w-7xl px-6 py-24 text-center">
-        <h1 className="text-3xl font-semibold">Бүтээгдэхүүн олдсонгүй</h1>
+        <h1 className="text-3xl font-semibold">{t('Бүтээгдэхүүн олдсонгүй', 'Product not found')}</h1>
         <Link to="/products" className={`mt-8 inline-block ${primaryButton}`}>
-          Бүтээгдэхүүн рүү буцах
+          {t('Бүтээгдэхүүн рүү буцах', 'Back to product')}
         </Link>
       </main>
     )
@@ -77,6 +75,8 @@ function DesignEditor() {
 }
 
 function DesignEditorContent({ product }) {
+  const { t } = useUI()
+  const [working, setWorking] = useState(false)
   const [searchParams] = useSearchParams()
   const options = useProductOptions(product, {
     colorId: searchParams.get('color'),
@@ -124,6 +124,7 @@ function DesignEditorContent({ product }) {
         width: CANVAS_WIDTH,
         height: CANVAS_HEIGHT,
         selection: false,
+        selectionKey: null,
         preserveObjectStacking: true,
       })
 
@@ -132,10 +133,13 @@ function DesignEditorContent({ product }) {
         setSelected(
           object
             ? { width: Math.round(object.getScaledWidth()), angle: normalizeAngle(object.angle) }
-            : null
+            : null,
         )
       }
 
+      const fit = ({ target }) => constrain(target, getPrintArea(product.category, id))
+      for (const event of ['object:moving', 'object:scaling', 'object:rotating', 'object:modified'])
+        canvas.on(event, fit)
       canvas.on('selection:created', syncSelection)
       canvas.on('selection:updated', syncSelection)
       canvas.on('selection:cleared', () => setSelected(null))
@@ -175,13 +179,19 @@ function DesignEditorContent({ product }) {
           .loadFromJSON(savedJson[id])
           .then(() => {
             if (state.cancelled) return
-            created[id].getObjects().forEach(styleObject)
+            created[id].getObjects().forEach((object) => {
+              styleObject(object)
+              fit({ target: object })
+            })
             created[id].requestRenderAll()
             refreshPreviews()
           })
           .catch(() => {
             if (!state.cancelled) {
-              setNotice({ type: 'error', text: 'Хадгалсан загварыг ачаалж чадсангүй.' })
+              setNotice({
+                type: 'error',
+                text: ['Хадгалсан загварыг ачаалж чадсангүй.', 'Could not restore design.'],
+              })
             }
           })
       })
@@ -198,7 +208,7 @@ function DesignEditorContent({ product }) {
       canvasesRef.current = {}
       hostsRef.current = {}
     }
-  }, [refreshPreviews])
+  }, [refreshPreviews, product.category])
 
   // Show only the canvas of the active side.
   useEffect(() => {
@@ -218,9 +228,10 @@ function DesignEditorContent({ product }) {
   const addImageToCanvas = async (dataUrl) => {
     const canvas = getActiveCanvas()
     if (!canvas) return
-
+    setWorking(true)
     try {
       const image = await FabricImage.fromURL(dataUrl)
+      if (canvas !== canvasesRef.current[activeSide]) return
       if (!image.width || !image.height) {
         throw new Error('Image has no size')
       }
@@ -241,9 +252,14 @@ function DesignEditorContent({ product }) {
       canvas.add(image)
       canvas.setActiveObject(image)
       canvas.requestRenderAll()
-      setNotice({ type: 'success', text: 'Зураг амжилттай орууллаа.' })
+      setNotice({ type: 'success', text: ['Зураг амжилттай орууллаа.', 'Image added.'] })
     } catch {
-      setNotice({ type: 'error', text: 'Зургийг уншиж чадсангүй. Өөр зураг сонгоно уу.' })
+      setNotice({
+        type: 'error',
+        text: ['Зургийг уншиж чадсангүй. Өөр зураг сонгоно уу.', 'Could not read this image.'],
+      })
+    } finally {
+      setWorking(false)
     }
   }
 
@@ -253,22 +269,54 @@ function DesignEditorContent({ product }) {
     if (!file) return
 
     if (!isAllowedFile(file)) {
-      setNotice({ type: 'error', text: 'Зөвхөн PNG, JPG эсвэл SVG форматын зураг оруулна уу.' })
+      setNotice({
+        type: 'error',
+        text: ['Зөвхөн PNG, JPG эсвэл SVG форматын зураг оруулна уу.', 'Use a PNG, JPG or SVG file.'],
+      })
       return
     }
     if (file.size > MAX_FILE_SIZE) {
-      setNotice({ type: 'error', text: 'Зургийн хэмжээ 5 МБ-аас хэтрэхгүй байх ёстой.' })
+      setNotice({
+        type: 'error',
+        text: ['Зургийн хэмжээ 5 МБ-аас хэтрэхгүй байх ёстой.', 'Maximum file size is 5 MB.'],
+      })
       return
     }
 
     const reader = new FileReader()
     reader.onload = () => addImageToCanvas(reader.result)
     reader.onerror = () => {
-      setNotice({ type: 'error', text: 'Зургийг уншиж чадсангүй. Өөр зураг сонгоно уу.' })
+      setNotice({
+        type: 'error',
+        text: ['Зургийг уншиж чадсангүй. Өөр зураг сонгоно уу.', 'Could not read this image.'],
+      })
     }
     reader.readAsDataURL(file)
   }
 
+  const removeBackground = async () => {
+    const canvas = getActiveCanvas()
+    const object = canvas?.getActiveObject()
+    if (!object || working) return
+    setWorking(true)
+    try {
+      const source = cutout(object.getElement())
+      const width = object.getScaledWidth()
+      await object.setSrc(source)
+      object.scale(width / object.width)
+      styleObject(object)
+      canvas.fire('object:modified', { target: object })
+      canvas.requestRenderAll()
+      setNotice({ type: 'success', text: ['Дэвсгэрийг арилгалаа.', 'Background removed.'] })
+    } catch {
+      setNotice({
+        type: 'error',
+        text: ['Нэг өнгийн дэвсгэртэй зураг сонгоно уу.', 'Use an image with a solid background.'],
+      })
+    } finally {
+      setWorking(false)
+    }
+  }
 
   const handleScaleChange = (event) => {
     const canvas = getActiveCanvas()
@@ -302,7 +350,7 @@ function DesignEditorContent({ product }) {
     objects.forEach((object) => canvas.remove(object))
     canvas.discardActiveObject()
     canvas.requestRenderAll()
-    setNotice({ type: 'success', text: 'Зураг устгагдлаа.' })
+    setNotice({ type: 'success', text: ['Зураг устгагдлаа.', 'Image removed.'] })
   }
 
   // ---------- Reset, save, add to cart ----------
@@ -315,7 +363,7 @@ function DesignEditorContent({ product }) {
     })
     setSelected(null)
     refreshPreviews()
-    setNotice({ type: 'success', text: 'Загвар шинэчлэгдлээ.' })
+    setNotice({ type: 'success', text: ['Загвар шинэчлэгдлээ.', 'Design reset.'] })
   }
 
   const buildDesign = () => {
@@ -328,15 +376,19 @@ function DesignEditorContent({ product }) {
 
   const handleSave = () => {
     saveDesign(product.id, buildDesign())
-    setNotice({ type: 'success', text: 'Загвар амжилттай хадгалагдлаа.' })
+    setNotice({ type: 'success', text: ['Загвар түр хадгалагдлаа.', 'Design saved for this visit.'] })
   }
 
   const handleAddToCart = () => {
     const design = buildDesign()
     saveDesign(product.id, design)
     const hasDesign = design.images.front || design.images.back
-    addItem(product, options, hasDesign ? design.images : null)
-    setNotice({ type: 'success', text: 'Бүтээгдэхүүн сагсанд нэмэгдлээ.' })
+    if (!addItem(product, options, hasDesign ? design.images : null)) return
+    setNotice({
+      type: 'success',
+      added: true,
+      text: ['Бүтээгдэхүүн сагсанд нэмэгдлээ.', 'Added to cart.'],
+    })
   }
 
   // ---------- Layout ----------
@@ -350,18 +402,23 @@ function DesignEditorContent({ product }) {
   }
 
   return (
-    <main className="mx-auto max-w-7xl px-6 py-10">
+    <main className="wrap py-8">
       <Link
         to={`/products/${product.id}?${buildOptionsQuery(options)}`}
         className="text-sm text-stone transition hover:text-ink"
       >
-        ← Бүтээгдэхүүн рүү буцах
+        ← {t('Бүтээгдэхүүн рүү буцах', 'Back to product')}
       </Link>
-      <h1 className="mt-4 text-3xl font-semibold">Загвар засварлагч</h1>
+      <h1 className="mt-4 text-3xl font-semibold">{t('Загвар засварлагч', 'Design studio')}</h1>
       <p className="mt-1 text-stone">{product.name}</p>
 
       <div className="mt-4">
-        <Notice notice={notice} />
+        <Notice notice={notice && { ...notice, text: t(...notice.text) }} />
+        {notice?.added && (
+          <Link className="more mt-2" to="/cart">
+            {t('cart')} →
+          </Link>
+        )}
       </div>
 
       <div className="mt-6 grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -373,39 +430,41 @@ function DesignEditorContent({ product }) {
                 key={side.id}
                 type="button"
                 onClick={() => setActiveSide(side.id)}
-                className={`rounded-full border px-5 py-2 text-sm transition ${
-                  activeSide === side.id ? 'border-ink bg-ink text-white' : 'border-sand hover:border-ink'
-                }`}
+                className="chip"
+                aria-pressed={side.id === activeSide}
               >
-                {side.label}
+                {t(side.id)}
               </button>
             ))}
           </div>
 
-          <div
-            ref={stageRef}
-            className="relative mx-auto aspect-6/7 w-full max-w-150 overflow-hidden rounded-2xl bg-beige"
-          >
+          <div ref={stageRef} className="relative mx-auto aspect-6/7 w-full max-w-150 studio">
             <img
-              src={getMockupImage(product.category, activeSide, options.color.hex)}
-              alt={`${product.name}, ${activeSide === 'front' ? 'урд тал' : 'ар тал'}`}
+              src={getMockupImage(product.category, activeSide, options.colorId)}
+              alt={`${product.name}, ${t(activeSide)}`}
               className="pointer-events-none absolute inset-0 h-full w-full object-contain"
             />
             <div
-              className="pointer-events-none absolute border border-dashed border-stone"
+              className="pointer-events-none absolute border-dashed border-2 border-[#228B22] shadow-[0_0_0_1px_#ffffff99]"
               style={guideStyle}
             />
             <div ref={canvasLayerRef} className="absolute inset-0" />
           </div>
           <p className="mx-auto mt-3 max-w-150 text-sm text-stone">
-            Тасархай шугамын дотор зургаа байрлуулбал хэвлэхэд хамгийн тохиромжтой.
+            {product.category === 'tote'
+              ? t('Цүнхний гол хэсэг', 'Center of the bag')
+              : activeSide === 'front'
+                ? t('Зүүн энгэр', 'Left chest')
+                : t('Нурууны дээд хэсэг', 'Upper back')}{' '}
+            ·{' '}
+            {t('Тасархай хүрээн дотор зургаа чирж байрлуулна уу.', 'Drag within the dashed print area.')}
           </p>
         </div>
 
         {/* Controls */}
-        <div className="space-y-8">
+        <div className="space-y-5 panel min-w-0">
           <div>
-            <h2 className="font-medium">Зураг</h2>
+            <h2 className="font-medium">{t('Зураг', 'Artwork')}</h2>
             <input
               ref={fileInputRef}
               type="file"
@@ -415,88 +474,110 @@ function DesignEditorContent({ product }) {
             />
             <button
               type="button"
+              disabled={working}
               onClick={() => fileInputRef.current.click()}
               className={`mt-3 ${secondaryButton}`}
             >
-              Зураг оруулах
+              <Upload />
+              {t('Зураг оруулах', 'Upload image')}
             </button>
-            <p className="mt-2 text-sm text-stone">PNG, JPG эсвэл SVG, 5 МБ хүртэл.</p>
+            <p className="mt-2 text-sm text-stone">
+              {t('PNG, JPG эсвэл SVG, 5 МБ хүртэл.', 'PNG, JPG or SVG up to 5 MB.')}
+            </p>
           </div>
 
           <div>
-            <h2 className="font-medium">Тохируулах</h2>
+            <h2 className="font-medium">{t('Тохируулах', 'Adjust')}</h2>
             {!selected && (
-              <p className="mt-2 text-sm text-stone">Тохируулахын тулд зургаа сонгоно уу.</p>
+              <p className="mt-2 text-sm text-stone">
+                {t('Тохируулахын тулд зургаа сонгоно уу.', 'Select an image to adjust it.')}
+              </p>
             )}
 
             <label className="mt-4 block text-sm">
-              Томруулах
+              {t('Хэмжээ', 'Scale')}
               <input
                 type="range"
-                min="20"
-                max={CANVAS_WIDTH}
+                min="1"
+                max={area.width}
                 value={selected ? Math.min(selected.width, CANVAS_WIDTH) : 20}
-                disabled={!selected}
+                disabled={!selected || working}
                 onChange={handleScaleChange}
-                className="mt-2 w-full accent-ink disabled:opacity-40"
+                className="mt-2 w-full accent-[#228b22] disabled:opacity-40"
               />
             </label>
 
             <label className="mt-4 block text-sm">
-              Эргүүлэх
+              {t('Эргүүлэх', 'Rotate')}
               <input
                 type="range"
                 min="-180"
                 max="180"
                 value={selected ? selected.angle : 0}
-                disabled={!selected}
+                disabled={!selected || working}
                 onChange={handleRotateChange}
-                className="mt-2 w-full accent-ink disabled:opacity-40"
+                className="mt-2 w-full accent-[#228b22] disabled:opacity-40"
               />
             </label>
 
             <button
               type="button"
               onClick={handleDelete}
-              disabled={!selected}
+              disabled={!selected || working}
               className={`mt-4 ${secondaryButton}`}
             >
-              Устгах
+              {t('remove')}
+            </button>
+            <button
+              className="more mt-3 w-full"
+              disabled={!selected || working}
+              onClick={removeBackground}
+            >
+              <Eraser />
+              {working ? t('loading') : t('Нэг өнгийн дэвсгэр арилгах', 'Remove solid background')}
             </button>
           </div>
 
           <div>
-            <h2 className="mb-4 font-medium">Сонголт</h2>
+            <h2 className="mb-4 font-medium">{t('Сонголт', 'Options')}</h2>
             <ProductOptions product={product} options={options} />
           </div>
 
           <div>
-            <h2 className="font-medium">Урьдчилан харах</h2>
+            <h2 className="font-medium">{t('Урьдчилан харах', 'Preview')}</h2>
             <div className="mt-3 grid grid-cols-2 gap-4">
               {SIDES.map((side) => (
-                <div key={side.id} className="rounded-xl bg-beige p-3 text-center text-sm">
+                <div
+                  key={side.id}
+                  className="rounded-xl bg-[var(--studio)] text-black p-3 text-center text-sm"
+                >
                   <ProductMockup
                     category={product.category}
-                    colorHex={options.color.hex}
+                    color={options.colorId}
                     side={side.id}
                     overlay={previews[side.id]}
-                    alt={side.label}
+                    alt={t(side.id)}
                   />
-                  <span className="mt-2 block">{side.label}</span>
+                  <span className="mt-2 block">{t(side.id)}</span>
                 </div>
               ))}
             </div>
           </div>
 
           <div className="flex flex-col gap-3">
-            <button type="button" onClick={handleAddToCart} className={primaryButton}>
-              Сагсанд нэмэх
+            <button
+              type="button"
+              disabled={!options.stock || working}
+              onClick={handleAddToCart}
+              className={primaryButton}
+            >
+              {t('add')}
             </button>
-            <button type="button" onClick={handleSave} className={secondaryButton}>
-              Загварыг хадгалах
+            <button type="button" disabled={working} onClick={handleSave} className={secondaryButton}>
+              {t('Загварыг түр хадгалах', 'Save for this visit')}
             </button>
-            <button type="button" onClick={handleReset} className={secondaryButton}>
-              Загварыг шинэчлэх
+            <button type="button" disabled={working} onClick={handleReset} className={secondaryButton}>
+              {t('Хоёр талыг цэвэрлэх', 'Clear both sides')}
             </button>
           </div>
         </div>
