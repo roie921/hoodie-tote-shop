@@ -50,7 +50,7 @@ export default function ProductOptions({ product, options: o }) {
           >
             −
           </button>
-          <span className="w-9 text-center">{o.quantity}</span>
+          <span className="w-9 text-center count-change" key={o.quantity}>{o.quantity}</span>
           <button
             className="icon"
             aria-label={t('Нэмэх', 'Increase')}

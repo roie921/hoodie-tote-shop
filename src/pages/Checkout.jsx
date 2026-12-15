@@ -1,5 +1,6 @@
 import { useCart, useAuth, useProducts } from '../hooks/store'
 import { useState } from 'react'
+import { LoaderCircle } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useUI } from '../hooks/useUI'
 import { supabase } from '../lib/supabaseClient'
@@ -132,7 +133,8 @@ export default function Checkout() {
             </p>
           )}
           <button className="btn primary w-full" disabled={legacy || !valid || busy}>
-            {busy ? t('loading') : t('Төлбөр төлөх', 'Continue to payment')}
+            {busy && <LoaderCircle className="animate-spin" aria-hidden="true" />}
+            {busy ? t('Захиалгыг илгээж байна…', 'Submitting order…') : t('Төлбөр төлөх', 'Continue to payment')}
           </button>
         </form>
         <aside className="panel space-y-5 h-fit">

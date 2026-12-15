@@ -1,11 +1,12 @@
-import { useProducts, useCart, useDesigns } from '../hooks/store'
+import { useProducts, useDesigns } from '../hooks/store'
 import { useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { PenTool, ShoppingBag } from 'lucide-react'
+import { PenTool } from 'lucide-react'
 import { useUI } from '../hooks/useUI'
 import { formatPrice } from '../utils/format'
 import ProductMockup from '../components/ProductMockup'
 import ProductOptions from '../components/ProductOptions'
+import AddToCartButton from '../components/AddToCartButton'
 import useProductOptions, { buildOptionsQuery } from '../hooks/useProductOptions'
 import NotFound from './NotFound'
 
@@ -19,7 +20,6 @@ export default function ProductDetail() {
 }
 function ProductDetailContent({ product }) {
   const { t } = useUI()
-  const { addItem } = useCart()
   const { designs } = useDesigns()
   const [search] = useSearchParams()
   const options = useProductOptions(product, {
@@ -28,7 +28,6 @@ function ProductDetailContent({ product }) {
     quantity: search.get('quantity'),
   })
   const [side, setSide] = useState('front')
-  const [added, setAdded] = useState(false)
   const design = designs[product.id]
   return (
     <main className="wrap py-9">
@@ -68,23 +67,9 @@ function ProductDetailContent({ product }) {
               <PenTool />
               {design ? t('Загвараа засах', 'Edit design') : t('custom')}
             </Link>
-            <button
-              className="btn secondary"
-              disabled={!options.stock}
-              onClick={() => setAdded(addItem(product, options, design?.images))}
-            >
-              <ShoppingBag />
-              {t('add')}
-            </button>
+            <AddToCartButton product={product} options={options} getDesign={() => design}
+              className="btn secondary" />
           </div>
-          {added && (
-            <p role="status">
-              {t('added')}{' '}
-              <Link to="/cart" className="more">
-                {t('cart')} →
-              </Link>
-            </p>
-          )}
         </div>
       </div>
     </main>

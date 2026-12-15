@@ -1,14 +1,15 @@
-import { useAuth, useCart, useDesigns, useProducts } from '../hooks/store'
+import { useAuth, useDesigns, useProducts } from '../hooks/store'
 import { persistDesign } from '../utils/savedDesigns'
 import { useUI } from '../hooks/useUI'
 import { constrain, cutout } from '../utils/artwork'
-import { Upload, Eraser } from 'lucide-react'
+import { Upload, Eraser, LoaderCircle } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Canvas, FabricImage } from 'fabric'
 import Notice from '../components/Notice'
 import ProductMockup from '../components/ProductMockup'
 import ProductOptions from '../components/ProductOptions'
+import AddToCartButton from '../components/AddToCartButton'
 import useProductOptions, { buildOptionsQuery } from '../hooks/useProductOptions'
 import { CANVAS_HEIGHT, CANVAS_WIDTH, getMockupImage, getPrintArea } from '../utils/mockups'
 import { primaryButton, secondaryButton } from '../utils/styles'
@@ -78,7 +79,8 @@ function DesignEditor() {
 
 function DesignEditorContent({ product }) {
   const { t } = useUI()
-  const [working, setWorking] = useState(false)
+  const [action, setAction] = useState(null)
+  const working = action !== null
   const [searchParams] = useSearchParams()
   const options = useProductOptions(product, {
     colorId: searchParams.get('color'),
@@ -88,7 +90,6 @@ function DesignEditorContent({ product }) {
   const { designs, saveDesign } = useDesigns()
   const { user } = useAuth()
   const canPersist = user && product.dbId && !product.preview
-  const { addItem } = useCart()
 
   const [activeSide, setActiveSide] = useState('front')
   const [notice, setNotice] = useState(null)
@@ -232,7 +233,7 @@ function DesignEditorContent({ product }) {
   const addImageToCanvas = async (dataUrl) => {
     const canvas = getActiveCanvas()
     if (!canvas) return
-    setWorking(true)
+    setAction('upload')
     try {
       const image = await FabricImage.fromURL(dataUrl)
       if (canvas !== canvasesRef.current[activeSide]) return
@@ -263,7 +264,7 @@ function DesignEditorContent({ product }) {
         text: ['Зургийг уншиж чадсангүй. Өөр зураг сонгоно уу.', 'Could not read this image.'],
       })
     } finally {
-      setWorking(false)
+      setAction(null)
     }
   }
 
@@ -302,7 +303,7 @@ function DesignEditorContent({ product }) {
     const canvas = getActiveCanvas()
     const object = canvas?.getActiveObject()
     if (!object || working) return
-    setWorking(true)
+    setAction('cutout')
     try {
       const source = cutout(object.getElement())
       const width = object.getScaledWidth()
@@ -318,7 +319,7 @@ function DesignEditorContent({ product }) {
         text: ['Нэг өнгийн дэвсгэртэй зураг сонгоно уу.', 'Use an image with a solid background.'],
       })
     } finally {
-      setWorking(false)
+      setAction(null)
     }
   }
 
@@ -385,27 +386,20 @@ function DesignEditorContent({ product }) {
     saveDesign(product.id, design)
     if (!canPersist)
       return setNotice({ type: 'success', text: ['Загвар түр хадгалагдлаа.', 'Design saved for this visit.'] })
-    setWorking(true)
+    setAction('save')
     try {
       await persistDesign(user.id, product.dbId, options, design.images, canvasesRef.current)
       setNotice({ type: 'success', saved: true, text: ['Загварыг бүртгэлд хадгаллаа.', 'Design saved to your account.'] })
     } catch {
       setNotice({ type: 'error', text: ['Загварыг бүртгэлд хадгалж чадсангүй. Дахин оролдоно уу.', 'Could not save to your account. Try again.'] })
     } finally {
-      setWorking(false)
+      setAction(null)
     }
   }
 
-  const handleAddToCart = () => {
-    const design = buildDesign()
+  const handleAdded = (design) => {
     saveDesign(product.id, design)
-    const hasDesign = design.images.front || design.images.back
-    if (!addItem(product, options, hasDesign ? design.images : null)) return
-    setNotice({
-      type: 'success',
-      added: true,
-      text: ['Бүтээгдэхүүн сагсанд нэмэгдлээ.', 'Added to cart.'],
-    })
+    setNotice(null)
   }
 
   // ---------- Layout ----------
@@ -430,12 +424,7 @@ function DesignEditorContent({ product }) {
       <p className="mt-1 text-stone">{product.name}</p>
 
       <div className="mt-4">
-        <Notice notice={notice && { ...notice, text: t(...notice.text) }} />
-        {notice?.added && (
-          <Link className="more mt-2" to="/cart">
-            {t('cart')} →
-          </Link>
-        )}
+        <Notice key={notice?.text[0]} notice={notice && { ...notice, text: t(...notice.text) }} />
       </div>
 
       <div className="mt-6 grid gap-10 lg:grid-cols-[minmax(0,1fr)_380px]">
@@ -495,8 +484,8 @@ function DesignEditorContent({ product }) {
               onClick={() => fileInputRef.current.click()}
               className={`mt-3 ${secondaryButton}`}
             >
-              <Upload />
-              {t('Зураг оруулах', 'Upload image')}
+              {action === 'upload' ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Upload />}
+              {action === 'upload' ? t('Зураг оруулж байна…', 'Loading image…') : t('Зураг оруулах', 'Upload image')}
             </button>
             <p className="mt-2 text-sm text-stone">
               {t('PNG, JPG эсвэл SVG, 5 МБ хүртэл.', 'PNG, JPG or SVG up to 5 MB.')}
@@ -550,8 +539,10 @@ function DesignEditorContent({ product }) {
               disabled={!selected || working}
               onClick={removeBackground}
             >
-              <Eraser />
-              {working ? t('loading') : t('Нэг өнгийн дэвсгэр арилгах', 'Remove solid background')}
+              {action === 'cutout' ? <LoaderCircle className="animate-spin" aria-hidden="true" /> : <Eraser />}
+              {action === 'cutout'
+                ? t('Дэвсгэрийг арилгаж байна…', 'Removing background…')
+                : t('Нэг өнгийн дэвсгэр арилгах', 'Remove solid background')}
             </button>
           </div>
 
@@ -582,16 +573,13 @@ function DesignEditorContent({ product }) {
           </div>
 
           <div className="flex flex-col gap-3">
-            <button
-              type="button"
-              disabled={!options.stock || working}
-              onClick={handleAddToCart}
-              className={primaryButton}
-            >
-              {t('add')}
-            </button>
+            <AddToCartButton product={product} options={options} getDesign={buildDesign}
+              onAdded={handleAdded} disabled={working} className={primaryButton} />
             <button type="button" disabled={working} onClick={handleSave} className={secondaryButton}>
-              {canPersist ? t('Загвар хадгалах', 'Save design') : t('Загварыг түр хадгалах', 'Save for this visit')}
+              {action === 'save' && <LoaderCircle className="animate-spin" aria-hidden="true" />}
+              {action === 'save'
+                ? t('Загварыг хадгалж байна…', 'Saving design…')
+                : canPersist ? t('Загвар хадгалах', 'Save design') : t('Загварыг түр хадгалах', 'Save for this visit')}
             </button>
             {notice?.saved && <Link className="more self-center" to="/profile/designs">{t('designs')} →</Link>}
             <button type="button" disabled={working} onClick={handleReset} className={secondaryButton}>

@@ -1,18 +1,23 @@
 import { useCart } from '../hooks/store'
+import { useState } from 'react'
 import { useUI } from '../hooks/useUI'
 import { Link } from 'react-router-dom'
 import { Trash2 } from 'lucide-react'
 import ProductMockup from '../components/ProductMockup'
+import CartFeedback from '../components/CartFeedback'
 import { formatPrice } from '../utils/format'
 import { primaryButton } from '../utils/styles'
 
 function Cart() {
   const { t } = useUI()
   const { items, removeItem, totalPrice, valid, setQuantity } = useCart()
+  const [removed, setRemoved] = useState(null)
+  const feedback = removed && <CartFeedback key={removed.id} feedback={removed} onDismiss={setRemoved} />
 
   if (items.length === 0) {
     return (
       <main className="mx-auto max-w-7xl px-6 py-24 text-center">
+        {feedback}
         <h1 className="text-3xl font-semibold">{t('Таны сагс хоосон байна', 'Your cart is empty')}</h1>
         <Link to="/products" className={`mt-8 inline-block ${primaryButton}`}>
           {t('browse')}
@@ -23,6 +28,7 @@ function Cart() {
 
   return (
     <main className="mx-auto max-w-4xl px-6 py-14">
+      {feedback}
       <h1 className="text-3xl font-semibold">{t('cart')}</h1>
 
       <ul className="mt-8 divide-y divide-sand border-y border-sand">
@@ -62,7 +68,7 @@ function Cart() {
                   >
                     −
                   </button>
-                  {item.quantity}
+                  <span className="count-change" key={item.quantity}>{item.quantity}</span>
                   <button
                     className="icon"
                     aria-label={t('Нэмэх', 'Increase')}
@@ -92,7 +98,11 @@ function Cart() {
                 <p className="font-medium">{formatPrice(item.price * item.quantity)}</p>
                 <button
                   type="button"
-                  onClick={() => removeItem(item.id)}
+                  onClick={() => {
+                    const { id, name, colorName, size, quantity } = item
+                    removeItem(id)
+                    setRemoved({ id, name, colorName, size, quantity, removed: true })
+                  }}
                   className="icon trash mt-2"
                   aria-label={t('remove') + ' · ' + item.name}
                   title={t('remove')}
@@ -107,7 +117,7 @@ function Cart() {
 
       <div className="mt-8 flex items-center justify-between text-lg">
         <span>{t('total')}</span>
-        <span className="font-semibold">{formatPrice(totalPrice)}</span>
+        <span className="font-semibold count-change" key={totalPrice}>{formatPrice(totalPrice)}</span>
       </div>
       <div className="mt-6 flex flex-wrap justify-between items-center gap-4">
         <Link to="/products" className="more">

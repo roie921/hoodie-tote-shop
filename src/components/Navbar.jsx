@@ -88,7 +88,7 @@ export default function Navbar() {
             aria-label={t('cart') + ' ' + totalCount}
           >
             <ShoppingBag />
-            <span className="counter">{totalCount}</span>
+            <span className="counter count-change" key={totalCount}>{totalCount}</span>
           </Link>
           <button
             className="icon ml-1 lg:hidden"

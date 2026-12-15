@@ -154,8 +154,8 @@ test('opening the payment route again verifies payment on return from a banking 
   assert.equal(request.mock.callCount(),2)
 })
 
-test('guest can switch preferences, choose an in-stock variant and reach the sign-in guard', async (t) => {
-  const { root, load, MemoryRouter } = await setup(t, 'guest')
+async function openGuestProduct(t, project, overrides = {}) {
+  const { root, load, MemoryRouter } = await setup(t, project)
   const { default: App } = await load('App.jsx')
   const { Preferences } = await load('context/Preferences.jsx')
   const { CartProvider } = await load('context/CartContext.jsx')
@@ -169,6 +169,7 @@ test('guest can switch preferences, choose an in-stock variant and reach the sig
     price: 100,
     colors: [{ id: 'black', hex: '#111', name: 'Black' }],
     variants: [{ id: 'abc', color_key: 'black', size: 'S', stock_quantity: 2 }],
+    ...overrides,
   }
   const providers = [
     [MemoryRouter, { initialEntries: ['/products/test'] }],
@@ -190,6 +191,104 @@ test('guest can switch preferences, choose an in-stock variant and reach the sig
     assert.ok(target, 'Missing ' + label)
     await act(() => target.click())
   }
+  return { find, click }
+}
+
+function mockCartDialog() {
+  const dialog = document.querySelector('dialog.cart-confirm')
+  dialog.showModal = () => { dialog.open = true }
+  dialog.close = () => {
+    dialog.open = false
+    dialog.dispatchEvent(new window.Event('close'))
+  }
+  return dialog
+}
+
+test('adding the same selection requires confirmation and merges only after approval', async (t) => {
+  const { click, find } = await openGuestProduct(t, 'repeat', {
+    variants: [
+      { id: 'small', color_key: 'black', size: 'S', stock_quantity: 2 },
+      { id: 'medium', color_key: 'black', size: 'M', stock_quantity: 4 },
+    ],
+  })
+  const dialog = mockCartDialog()
+  const items = () => JSON.parse(sessionStorage.getItem('ag.cart.v2')).items
+  await click('Сагсанд нэмэх')
+  assert.equal(dialog.open, false)
+  assert.match(document.querySelector('.cart-feedback [role="status"]').textContent, /Сагсанд нэмлээ.*Black · M × 1/)
+  assert.ok(find('Сагс 1'))
+  await click('Нэмэх')
+  await click('Сагсанд нэмэх')
+  assert.equal(dialog.open, true)
+  assert.match(dialog.textContent, /1 → 3 ш/)
+  assert.equal(document.querySelector('.cart-feedback'), null)
+  assert.equal(items()[0].quantity, 1)
+  await click('Болих')
+  assert.equal(dialog.open, false)
+  assert.equal(items()[0].quantity, 1)
+  await click('English')
+  await click('Add to cart')
+  assert.match(dialog.textContent, /already in your cart/)
+  await click('Add again')
+  assert.equal(dialog.open, false)
+  assert.ok(find('Cart 3'))
+  assert.deepEqual(items().map((i) => [i.size, i.quantity]), [['M', 3]])
+  assert.ok(find('Increase').disabled)
+  await click('S')
+  await click('Add to cart')
+  assert.equal(dialog.open, false)
+  assert.deepEqual(items().map((i) => [i.size, i.quantity]), [['M', 3], ['S', 2]])
+  await click('View cart →')
+  await click('Remove · AG')
+  assert.match(document.querySelector('.cart-feedback').textContent, /Removed from cart.*M × 3/)
+  await click('Remove · AG')
+  assert.match(document.querySelector('.cart-feedback').textContent, /Removed from cart.*S × 2/)
+  await click('Close')
+  assert.equal(document.querySelector('.cart-feedback'), null)
+  assert.equal(items().length, 0)
+})
+
+test('custom prints match both sides and cancellation leaves the editor draft alone', async (t) => {
+  const { root, load, MemoryRouter } = await setup(t, 'printed')
+  const { default: AddToCartButton } = await load('components/AddToCartButton.jsx')
+  const { Preferences } = await load('context/Preferences.jsx')
+  const { CartProvider } = await load('context/CartContext.jsx')
+  const { AuthContext, ProductContext } = await load('hooks/store.js')
+  const variant = { id: 'bag-black', color_key: 'black', size: null, stock_quantity: 8 }
+  const color = { id: 'black', name: 'Хар' }
+  const product = { id: 'bag', category: 'tote', name: 'AG', price: 100, colors: [color], variants: [variant] }
+  const options = { variant, color, colorId: color.id, quantity: 1, stock: 8 }
+  const onAdded = t.mock.fn()
+  let images = { front: null, back: 'a.png' }
+  const button = h(AddToCartButton, { product, options, onAdded, getDesign: () => ({ images }) })
+  const providers = [[MemoryRouter, {}], [Preferences, {}],
+    [AuthContext.Provider, { value: { user: { id: 'buyer' } } }],
+    [ProductContext.Provider, { value: { products: [product] } }], [CartProvider, {}]]
+  await act(async () => root.render(providers.reduceRight((child, [p, props]) => h(p, props, child), button)))
+  const dialog = mockCartDialog()
+  const add = () => act(async () => document.querySelector('button').click())
+  await add()
+  images = { front: null, back: 'b.png' }
+  await add()
+  images = { front: null, back: 'a.png' }
+  await add()
+  assert.ok(dialog.open)
+  assert.equal(dialog.querySelector('img:last-child').getAttribute('src'), 'a.png')
+  await act(async () => dialog.close())
+  assert.equal(onAdded.mock.callCount(), 2)
+  await add()
+  await act(async () => dialog.querySelector('.primary').click())
+  images = { front: 'front.png', back: 'a.png' }
+  await add()
+  assert.equal(dialog.open, false)
+  assert.equal(onAdded.mock.callCount(), 4)
+  const cart = JSON.parse(sessionStorage.getItem('ag.cart.v2'))
+  assert.deepEqual(cart.items.map((i) => i.quantity), [2, 1, 1])
+  assert.equal(cart.items[2].designImages.front, 'front.png')
+})
+
+test('guest can switch preferences, choose an in-stock variant and reach the sign-in guard', async (t) => {
+  const { find, click } = await openGuestProduct(t, 'guest')
   assert.equal(document.documentElement.lang, 'mn')
   assert.ok(document.querySelector('footer a[href="/login"]'))
   assert.ok(document.querySelector('footer a[href="/register"]'))

@@ -30,7 +30,7 @@ export function CartProvider({ children }) {
       owner,
       items: fn(current.owner && current.owner !== owner ? [] : current.items),
     }))
-  function addItem(product, options, designImages = null) {
+  function addItem(product, options, designImages = null, confirmedCount = 0) {
     const { variant, quantity, colorId, size } = options
     if (
       !variant ||
@@ -39,7 +39,24 @@ export function CartProvider({ children }) {
       quantity > options.stock ||
       quantity > 99
     )
-      return false
+      return { status: 'unavailable' }
+    const matching = items.filter((item) =>
+      item.productId === product.id && item.variantId === variant.id &&
+      (item.designImages?.front || null) === (designImages?.front || null) &&
+      (item.designImages?.back || null) === (designImages?.back || null),
+    )
+    const count = matching.reduce((total, item) => total + item.quantity, 0)
+    if (count !== confirmedCount) {
+      return count ? { status: 'confirm', count } : { status: 'unavailable' }
+    }
+    // Each order line is limited to 99 units. Keep a separate line if necessary.
+    const target = matching.find((item) => item.quantity + quantity <= 99)
+    if (target) {
+      change((list) => list.map((item) =>
+        item.id === target.id ? { ...item, quantity: item.quantity + quantity } : item,
+      ))
+      return { status: 'added' }
+    }
     const item = {
       id: crypto.randomUUID(),
       variantId: variant.id,
@@ -54,7 +71,7 @@ export function CartProvider({ children }) {
       preview: product.preview,
     }
     change((list) => [...list, item])
-    return true
+    return { status: 'added' }
   }
   const rows = items.map((item) => {
     const product = products.find((p) => p.id === item.productId)

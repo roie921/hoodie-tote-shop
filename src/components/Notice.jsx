@@ -7,7 +7,7 @@ function Notice({ notice }) {
   return (
     <p
       role={notice.type === 'error' ? 'alert' : 'status'}
-      className={`rounded-lg border px-4 py-3 text-sm ${style}`}
+      className={`action-notice rounded-lg border px-4 py-3 text-sm ${style}`}
     >
       {notice.text}
     </p>
