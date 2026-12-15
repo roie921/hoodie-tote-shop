@@ -20,7 +20,7 @@ If the earlier script stopped with `P0001: Check 04_storage.sql`, replace that q
 
 The transaction preserves existing orders and payment IDs. It leaves historical currency and order request keys unset. It removes the one-design-per-product constraint, allows a new invoice reservation status in legacy status checks, and limits customer payment access to reading their own records. The script checks the original triggers, private Storage setup and possible invoice conflicts. If it fails, review the error before retrying. Do not remove payment records to get past a conflict.
 
-Confirm `checkout_ready`, `settlement_function_ready`, `payment_rls_enabled` and `design_bucket_private` all return true. These check the database only. Refresh the site, sign in as a customer, place a new positive-value test order with artwork on staging and open `/orders`. The QPay controls appear on the new pending order. Real invoices still require a verified gateway configuration as described below.
+Confirm `checkout_ready`, `settlement_function_ready`, `payment_rls_enabled` and `design_bucket_private` all return true. These check the base database only. Complete the account and payment migrations below before testing the new frontend.
 
 ### Shop without a payments table
 
@@ -42,7 +42,7 @@ After either base setup, apply [the order lifecycle migration](supabase/migratio
 - On staging, submit an order with a print note and one with no note. Verify that the customer and admin can see the note. The existing RPC parameter `delivery` now carries optional text for `orders.note`. No address is required.
 - Confirm manual and timed cancellation delete the order and lines, return stock exactly once and retain the design. A private hash rejects checkout retries after cancellation. If an unpaid invoice exists, it retains its original reference in `payments.cancelled_order_id` for reconciliation. Paid orders cannot be cancelled. The local test runs the expiry SQL with a simulated job registry.
 - Only verified payment settlement moves pending orders to processing. In `/admin/orders`, admins can cancel pending orders, download order files and complete processing orders. `/admin/products` includes inventory filters. Orders refresh automatically while the page is visible.
-- The shop cancels the reservation locally. A Botxon sandbox test for provider-side invoice expiry, late receipts and refunds is still needed before taking real payments.
+- Manual direct QPay cancellation uses the invoice DELETE endpoint. Botxon v1 in the supplied guide has no cancellation endpoint. Automatic expiry closes the local order only. Confirm provider-side expiry and the procedure for reviewing late receipts before taking real payments.
 
 ## Orders and artwork
 
@@ -56,13 +56,10 @@ The browser uploads order artwork to the private `custom-designs` bucket before 
 
 The public email and phone in [siteInfo.js](src/data/siteInfo.js) can be overridden by `VITE_CONTACT_EMAIL` and `VITE_CONTACT_PHONE`. Keep private values on the server. Use an HTTPS `APP_ORIGIN` with the deployed domain. Run the checkout and account tests against a staging project, including refresh, two different accounts and private design downloads. Vite by itself does not run the serverless functions.
 
-**Keep BOTXON_ENABLED=false until the merchant contract is verified.** The [public Botxon guide](https://botxon.chat/guide) describes merchant setup. The repository and guide did not provide verified endpoint paths or a signature specification. [server/gateway.js](server/gateway.js) isolates the following provisional assumptions for review with the merchant.
+Apply [payment providers](supabase/migrations/20261215103253_payment_providers.sql) once after order details and cancellation. This migration supports both previous database paths. The existing unique reservation permits one active invoice per order. Server-side settlement keeps the stock, expiry and authorization checks in the previous migrations.
 
-- The gateway accepts bearer authentication and `POST /invoices` with order_id, amount, currency MNT, callback_url and an Idempotency-Key. It returns invoice_id and an HTTPS checkout_url.
-- `GET /invoices/{invoice_id}` returns invoice_id, order_id, an integer amount, currency and status, with `paid` for a successful receipt.
-- `POST /api/payments/webhook` receives raw JSON bytes with invoice_id and a hex HMAC-SHA256 in `X-Botxon-Signature: sha256=…`. The callback only triggers an independent gateway status check. The local transaction compares the order, currency and amount and ignores repeated successful settlement.
-- Compare headers, raw bytes, signing algorithm, amount units, expiry, retry and idempotency behavior against signed vendor fixtures. Adjust the adapter and tests and exercise a sandbox invoice, rejection, duplicate callback and timeout before enabling live traffic. No automatic refund or expired-invoice renewal is implemented.
+See [QPay and Botxon setup, verification and file changes](docs/payments.md). The [Vercel functions](https://vercel.com/docs/functions/runtimes/node-js) expose independent payment choices. QPay uses Merchant V2 directly. Botxon Gateway v1 provides its own QPay QR and bank links. Configure the three Botxon settings and register `/api/payments/webhook` with Botxon. Set `BOTXON_ENABLED=false` to disable it. Direct QPay credentials are optional for Botxon. Verify the registered URL and merchant credentials before accepting live payments.
 
-The [Vercel functions](https://vercel.com/docs/functions/runtimes/node-js) accept POST requests. The user endpoints `/api/payments/invoice` and `/api/payments/status` require a Supabase bearer token and an orderId. The amount is read from the order. The callback requires a valid signature. If the gateway is disabled the functions return 503.
+`GET /api/payments/invoice` reports only availability flags. `POST /api/payments/invoice` accepts an orderId and provider. `POST /api/payments/status` and `POST /api/payments/cancel` accept an orderId. These POST routes require a Supabase bearer token. `POST /api/payments/qpay` and `POST /api/payments/webhook` receive provider callbacks.
 
 See [Changes by phase](docs/changes.md) and [photo assets and prompts](docs/assets.md).

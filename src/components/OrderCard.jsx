@@ -4,6 +4,7 @@ import { useUI } from '../hooks/useUI'
 import { colors, productLabel } from '../data/products'
 import { formatPrice } from '../utils/format'
 import { stages } from '../data/orders'
+import PaymentOptions from './PaymentOptions'
 
 function Progress({ order }) {
   const { t, lang } = useUI()
@@ -47,7 +48,7 @@ function Remaining({ deadline, children }) {
   )
 }
 
-export default function OrderCard({ order: o, admin, files, busy, change, pay, artwork }) {
+export default function OrderCard({ order: o, admin, files, busy, change, pay, artwork, methods, checkout }) {
   const { t, lang } = useUI()
   const [confirm, setConfirm] = useState(false)
   const pending = o.status === 'pending' && !o.paid_at
@@ -115,10 +116,8 @@ export default function OrderCard({ order: o, admin, files, busy, change, pay, a
       </div>
       {pending && !confirm && (
         <Remaining deadline={o.expires_at}>
-          {!admin && o.request_id && o.total_price > 0 && <div className="flex flex-wrap gap-3">
-            <button disabled={busy} className="btn primary" onClick={() => pay(o.id, 'invoice')}>{t('QPay төлбөр', 'Pay via QPay')}</button>
-            <button disabled={busy} className="btn secondary" onClick={() => pay(o.id, 'status')}>{t('Төлбөр шалгах', 'Check payment')}</button>
-          </div>}
+          {!admin && o.request_id && o.total_price > 0 &&
+            <PaymentOptions order={o} pay={pay} busy={busy} methods={methods} checkout={checkout} />}
         </Remaining>
       )}
       {admin && o.status === 'processing' && <button className="btn primary" disabled={busy}

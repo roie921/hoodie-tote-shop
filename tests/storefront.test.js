@@ -40,7 +40,7 @@ async function setup(t, project) {
   return { root, load, supabase, MemoryRouter }
 }
 
-test('only a new pending customer order with a positive total offers QPay', async (t) => {
+test('only payable orders offer both methods, show the matching QR and clear it on settlement', async (t) => {
   const { root, load, supabase, MemoryRouter } = await setup(t, 'orders')
   const { default: Orders } = await load('pages/Orders.jsx')
   const { Preferences } = await load('context/Preferences.jsx')
@@ -67,21 +67,76 @@ test('only a new pending customer order with a positive total offers QPay', asyn
   }
   t.mock.method(supabase, 'from', () => query)
   t.mock.method(supabase.auth, 'getSession', async () => ({ data: { session: { access_token: 'test' } } }))
-  const invoice = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }))
+  const invoice = t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (!options.body) return Response.json({ qpay: true, botxon: true })
+    if (path.endsWith('/status')) {
+      rows[3] = { ...order, status: 'processing', paid_at: '2026-01-02' }
+      return Response.json({ paid: true })
+    }
+    if (JSON.parse(options.body).provider === 'botxon') return Response.json({}, { status: 503 })
+    return Response.json({ qpay: { image: 'iVBORw0KGgo=', url: 'https://s.qpay.mn/abc',
+      banks: [{ name: 'Bank', description: 'Банк', link: 'khanbank://q?ref=123' }] } })
+  })
   const auth = { value: { user: { id: 'buyer' } } }
   await act(async () => {
     root.render(h(MemoryRouter, null, h(Preferences, null, h(AuthContext.Provider, auth, h(Orders)))))
   })
   const orders = [...document.querySelectorAll('article')]
   assert.deepEqual(orders.map((o) => o.querySelectorAll('button').length), [0, 0, 0, 2])
-  const [pay, check] = orders[3].querySelectorAll('button')
+  const [pay, botxon] = orders[3].querySelectorAll('button')
   assert.equal(pay.textContent, 'QPay төлбөр')
-  assert.equal(check.textContent, 'Төлбөр шалгах')
-  await act(async () => pay.click())
-  const [path, options] = invoice.mock.calls[0].arguments
-  assert.equal(path, '/api/payments/invoice')
-  assert.deepEqual(JSON.parse(options.body), { orderId: order.id })
+  assert.equal(botxon.textContent, 'Botxon төлбөр')
+  await act(async () => botxon.click())
+  assert.deepEqual(JSON.parse(invoice.mock.calls[1].arguments[1].body), { orderId: order.id, provider: 'botxon' })
   assert.equal(document.querySelector('[role="status"]').textContent, 'Онлайн төлбөр одоогоор идэвхгүй байна.')
+  await act(async () => pay.click())
+  const [path, options] = invoice.mock.calls[2].arguments
+  assert.equal(path, '/api/payments/invoice')
+  assert.deepEqual(JSON.parse(options.body), { orderId: order.id, provider: 'qpay' })
+  assert.equal(orders[3].querySelector('img').src, 'data:image/png;base64,iVBORw0KGgo=')
+  assert.equal(orders[3].querySelector('details a').getAttribute('href'), 'khanbank://q?ref=123')
+  const check = orders[3].querySelector('button')
+  assert.equal(check.textContent, 'Төлбөр шалгах')
+  await act(async () => check.click())
+  assert.equal(orders[3].querySelector('img'), null)
+  assert.equal(orders[3].querySelector('button'), null)
+})
+
+test('Botxon works independently of direct QPay and rechecks the invoice on return from a bank app', async (t) => {
+  const { root, load, supabase, MemoryRouter } = await setup(t, 'botxon')
+  const { default: Orders } = await load('pages/Orders.jsx')
+  const { Preferences } = await load('context/Preferences.jsx')
+  const { AuthContext } = await load('hooks/store.js')
+  const order = { id:'order', created_at:'2026-01-01', request_id:'key', status:'pending',
+    order_items:[], total_price:100, payments:[] }
+  const query = {select:()=>query, order:()=>query, eq:()=>query, abortSignal:async () => ({data:[{...order}]})}
+  t.mock.method(supabase, 'from', () => query)
+  t.mock.method(supabase.auth, 'getSession', async () => ({data:{session:{access_token:'user'}}}))
+  Object.defineProperty(document, 'hidden', {value:false})
+  const request = t.mock.method(globalThis, 'fetch', async (path, options) => {
+    if (!options.body) return Response.json({qpay:false,botxon:true})
+    if (path.endsWith('/invoice')) {
+      assert.equal(JSON.parse(options.body).provider, 'botxon')
+      return Response.json({botxon:{image:'iVBORw0KGgo=',url:'https://s.qpay.mn/link',banks:[]}})
+    }
+    assert.equal(path, '/api/payments/status')
+    order.paid_at = '2026-01-01'
+    order.status = 'processing'
+    return Response.json({paid:true})
+  })
+  const auth = {value:{user:{id:'buyer'}}}
+  await act(async () => root.render(h(MemoryRouter,null,h(Preferences,null,h(AuthContext.Provider,auth,h(Orders))))))
+  const [qpay,botxon] = document.querySelectorAll('article button')
+  assert.ok(qpay.disabled && !botxon.disabled)
+  await act(async () => botxon.click())
+  assert.match(document.querySelector('article img').alt,/Botxon QR/)
+  assert.equal(document.querySelector('article a.btn').href,'https://s.qpay.mn/link')
+  await act(async () => window.dispatchEvent(new window.Event('focus')))
+  assert.equal(request.mock.callCount(),3)
+  assert.equal(document.querySelector('article img'), null)
+  assert.match(document.querySelector('article').textContent,/Бэлтгэж байна/)
+  await act(async () => window.dispatchEvent(new window.Event('focus')))
+  assert.equal(request.mock.callCount(),3)
 })
 
 test('guest can switch preferences, choose an in-stock variant and reach the sign-in guard', async (t) => {

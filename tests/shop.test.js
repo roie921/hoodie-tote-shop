@@ -29,35 +29,43 @@ test('cutout preserves enclosed white areas', () => {
   assert.equal(data[27], 255)
 })
 test('webhook requires a signature for the exact bytes', () => {
-  const raw = Buffer.from('{"invoice_id":"x"}')
+  const raw = Buffer.from('{"invoiceId":"x"}')
   const header = 'sha256=' + createHmac('sha256', 'test').update(raw).digest('hex')
   assert.ok(verifySignature(raw, header, 'test'))
   assert.ok(!verifySignature(Buffer.concat([raw, Buffer.from(' ')]), header, 'test'))
   assert.ok(!verifySignature(raw, undefined, 'test'))
 })
 test('mock gateway binds status and amount to stored invoice', async (t) => {
-  process.env.BOTXON_GATEWAY_URL = 'https://example.test'
-  process.env.APP_ORIGIN = 'https://shop.example.test'
+  process.env.BOTXON_ENABLED = 'true'
+  process.env.BOTXON_GATEWAY_URL = 'https://botxon.chat/'
+  process.env.BOTXON_WEBHOOK_SECRET = 'test'
   process.env.BOTXON_GATEWAY_KEY = 'test'
-  const payment = { id: 'key', order_id: 'o', amount: 123, currency: 'MNT' }
+  const payment = { id: 'key', provider: 'botxon', order_id: 'o', amount: 123, currency: 'MNT' }
   const receipt = {
-    ...payment,
-    invoice_id: 'i',
-    checkout_url: 'https://pay.example.test/',
+    id: 'i', orderRef: 'o', amount:123,
+    qrImage: 'data:image/png;base64,iVBORw0KGgoAAA==',
     status: 'paid',
   }
   t.mock.method(globalThis, 'fetch', async (_, config) => {
-    if (config.method === 'POST') assert.equal(config.headers['Idempotency-Key'], 'key')
+    if (config.method === 'POST') assert.equal(JSON.parse(config.body).orderRef, 'o')
     return Response.json(receipt)
   })
   Object.assign(payment, await issueInvoice(payment))
+  assert.equal(payment.checkout_data.image, 'iVBORw0KGgoAAA==')
   const db = {
     rpc: async (name) => {
       assert.equal(name, 'settle_payment')
       return { error: null }
     },
   }
-  assert.equal(await reconcile(db, payment), true)
+  assert.equal(await reconcile(db, payment), 'paid')
+  const event = { invoiceId:'i', orderRef:'o', amount:123, paymentId:'txn' }
+  for (const invalid of [{invoiceId:'x'}, {orderRef:'wrong'}, {amount:1}])
+    await assert.rejects(reconcile(db, payment, {...event,...invalid}), /notification mismatch/)
+  await assert.rejects(reconcile(db, { ...payment, provider: 'qpay' }), /Unexpected provider/)
+  receipt.orderRef = 'wrong'
+  await assert.rejects(reconcile(db, payment), /mismatch/)
+  receipt.orderRef = 'o'
   receipt.amount = 1
   await assert.rejects(reconcile(db, payment), /mismatch/)
 })
@@ -84,10 +92,12 @@ test('transformed Fabric objects stay inside the active print area', () => {
     }
 })
 test('payment handlers fail closed and only reconcile signed, confirmed receipts', async (t) => {
+  const orderRef = '00000000-0000-4000-8000-000000000001'
+  const event = { event:'invoice.paid', invoiceId:'i', orderRef, paymentId:'receipt', amount:120, paidAt:'2026-12-15' }
   const post = (headers) =>
     new Request('https://shop.example.test/api/payments/webhook', {
       method: 'POST',
-      body: '{"invoice_id":"i"}',
+      body: JSON.stringify(event),
       headers,
     })
   process.env.BOTXON_ENABLED = 'false'
@@ -99,16 +109,27 @@ test('payment handlers fail closed and only reconcile signed, confirmed receipts
     BOTXON_WEBHOOK_SECRET: 'test',
     BOTXON_GATEWAY_KEY: 'fake',
     APP_ORIGIN: 'https://shop.example.test',
-    BOTXON_GATEWAY_URL: 'https://gateway.example.test',
+    BOTXON_GATEWAY_URL: 'https://botxon.chat',
   })
   const calls = []
-  const payment = { invoice_id: 'i', order_id: 'o', amount: 120, currency: 'MNT' }
-  t.mock.method(globalThis, 'fetch', async (input) => {
+  const payment = { id:'db-id', provider:'botxon', invoice_id:'i', order_id:orderRef, amount:120, currency:'MNT', status:'pending' }
+  let releaseGateway
+  const pending = new Promise((resolve) => { releaseGateway = resolve })
+  t.mock.method(globalThis, 'fetch', async (input, init) => {
     const url = new URL(input.url || input)
     calls.push(url.pathname)
-    if (url.pathname === '/rest/v1/payments') return Response.json({ ...payment, status: 'pending' })
-    if (url.pathname === '/invoices/i') return Response.json({ ...payment, status: 'paid' })
-    if (url.pathname === '/rest/v1/rpc/settle_payment') return Response.json(true)
+    if (url.pathname === '/rest/v1/payments') {
+      if (init.method === 'PATCH') Object.assign(payment, JSON.parse(init.body))
+      return Response.json([payment])
+    }
+    if (url.pathname === '/api/gateway/v1/invoices/i') {
+      await pending
+      return Response.json({ id:'i', orderRef, amount:120, status:'paid' })
+    }
+    if (url.pathname === '/rest/v1/rpc/settle_payment') {
+      payment.status = 'paid'
+      return Response.json(true)
+    }
     throw new Error('Unexpected call')
   })
   assert.equal((await webhook(post())).status, 401)
@@ -120,5 +141,12 @@ test('payment handlers fail closed and only reconcile signed, confirmed receipts
     .digest('hex')
   const result = await webhook(post({ 'x-botxon-signature': 'sha256=' + signature }))
   assert.equal(result.status, 200)
-  assert.deepEqual(calls, ['/rest/v1/payments', '/invoices/i', '/rest/v1/rpc/settle_payment'])
+  assert.equal(payment.status, 'pending')
+  releaseGateway()
+  await t.waitFor(() => assert.equal(payment.status,'paid'), { timeout:1200 })
+  assert.equal(payment.payment_id, 'receipt')
+  await webhook(post({ 'x-botxon-signature': 'sha256=' + signature }))
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.deepEqual(calls, ['/rest/v1/payments','/api/gateway/v1/invoices/i','/rest/v1/payments',
+    '/rest/v1/rpc/settle_payment','/rest/v1/payments'])
 })

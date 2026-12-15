@@ -25,5 +25,6 @@ dist-ssr
 .env
 .env.*
 !.env.example
+botxon_zaavar.txt
 .vercel
 supabase/.temp/
