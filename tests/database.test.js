@@ -179,6 +179,7 @@ test('cancellation deletes unpaid orders, restores stock once and keeps designs 
   await db.exec(`update orders set status='cancelled' where id='${past}'`)
   await db.exec('begin;\n' + sql('migrations/20261215094116_order_details_and_cancellation') + '\ncommit;')
   await db.exec('begin;\n' + sql('migrations/20261215103253_payment_providers') + '\ncommit;')
+  await db.exec('begin;\n' + sql('migrations/20261215113713_botxon_only') + '\ncommit;')
   assert.equal(await scalar(`select count(*) from orders where id='${past}'`), 0)
   const policies = (await db.exec(sql('tests/rls_tests'))).at(-1).rows
   assert.deepEqual(policies.filter((row) => row.result !== 'PASS'), [])
@@ -258,31 +259,15 @@ test('cancellation deletes unpaid orders, restores stock once and keeps designs 
   assert.equal(await stock(), 18)
 
   await login(oldBuyer)
-  const ids = [await order(), await order(), await order(), await order()]
-  const settleQPay = (index, ref, amount = 110000) => scalar(`select settle_qpay_payment(
-    (select id from payments where invoice_id='q${index}'),'q${index}','${ids[index]}','${ref}',${amount},'MNT')`)
-  await assert.rejects(settleQPay(0, 'test'), /permission denied/)
+  const next = await order()
   await db.exec('set role service_role')
-  for (const [i, id] of ids.entries()) {
-    await db.exec(`insert into payments(order_id,amount,provider,sandbox,status,invoice_id) values
-      ('${id}',110000,'qpay',${i === 3},'pending','q${i}')`)
-  }
-  await assert.rejects(db.exec(`insert into payments(order_id,amount) values('${ids[0]}',110000)`), /duplicate key/)
-  await assert.rejects(settleQPay(0, 'real', 1), /receipt mismatch/)
-  await assert.rejects(settleQPay(3, 'fake'), /receipt mismatch/)
-  await assert.rejects(scalar(`select settle_payment('q0','${ids[0]}',110000,'MNT')`), /qpay_paid_receipt/)
-  assert.equal(await settleQPay(0, 'real'), 'paid')
-  assert.equal(await settleQPay(0, 'real'), 'paid')
-  await assert.rejects(settleQPay(0, 'changed'), /receipt mismatch/)
-  await assert.rejects(settleQPay(1, 'real'), /duplicate key/)
-  await db.exec('reset role')
-  assert.equal(await scalar(`select status from orders where id='${ids[0]}'`), 'processing')
-  assert.equal(await scalar(`select status from orders where id='${ids[1]}'`), 'pending')
-  await login(oldBuyer)
-  assert.equal(await change(ids[2], 'cancelled'), true)
-  await db.exec('set role service_role')
-  assert.equal(await settleQPay(2, 'late'), 'review')
-  assert.equal(await scalar("select review_at is not null and order_id is null from payments where invoice_id='q2'"), true)
+  await assert.rejects(db.exec(`insert into payments(order_id,amount,provider)
+    values('${next}',110000,'other')`), /payments_botxon_only/)
+  await db.exec(`insert into payments(order_id,amount,invoice_id,status,provider)
+    values('${next}',110000,'botxon-id','pending','botxon')`)
+  await assert.rejects(db.exec(`insert into payments(order_id,amount) values('${next}',110000)`), /duplicate key/)
+  assert.equal(await scalar(`select settle_payment('botxon-id','${next}',110000,'MNT')`), true)
+  assert.equal(await scalar(`select settle_payment('botxon-id','${next}',110000,'MNT')`), false)
 })
 
 async function verifyShop(db, t) {

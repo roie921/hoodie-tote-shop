@@ -34,7 +34,11 @@ export async function paymentPreview({ qrImage, qrText, shortUrl, urls }) {
     if (typeof row?.link !== 'string' || typeof row.name !== 'string' ||
       !/^[a-z][a-z\d+.-]*:\/\/[^\s]+$/i.test(row.link) ||
       /^(javascript|vbscript|data|blob|file|intent|http|about|chrome):/i.test(row.link)) continue
-    banks.push({ name: row.name, description: typeof row.description === 'string' ? row.description : '', link: row.link })
+    let logo = null
+    if (typeof row.logo === 'string' && /^https:\/\//i.test(row.logo)) {
+      try { logo = safeUrl(row.logo) } catch { /* Fall back to the bank's initials. */ }
+    }
+    banks.push({ name: row.name, description: typeof row.description === 'string' ? row.description : '', link: row.link, logo })
   }
   if (!image && !url && !banks.length) throw new Error('Missing QPay checkout')
   return { image, url, banks }

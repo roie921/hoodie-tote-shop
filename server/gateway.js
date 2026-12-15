@@ -55,7 +55,7 @@ export async function issueInvoice(payment) {
 
 // A signed notification is a request to recheck the invoice, never proof on its own.
 export async function reconcile(db, payment, event) {
-  if (payment.provider !== 'botxon' || payment.sandbox) throw new Error('Unexpected provider')
+  if (payment.provider !== 'botxon') throw new Error('Unexpected provider')
   const id = payment.invoice_id
   if (event && (event.invoiceId !== id || !matches(payment, event) ||
     (payment.payment_id && payment.payment_id !== event.paymentId)))

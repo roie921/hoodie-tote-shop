@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
-import { Clock3, Trash2, Check, Download, ArrowRight } from 'lucide-react'
+import { useState } from 'react'
+import { QrCode, Trash2, Check, ChevronDown, Download, ArrowRight } from 'lucide-react'
 import { useUI } from '../hooks/useUI'
 import { colors, productLabel } from '../data/products'
 import { formatPrice } from '../utils/format'
 import { stages } from '../data/orders'
-import PaymentOptions from './PaymentOptions'
+import { Link } from 'react-router-dom'
+import PaymentDeadline from './PaymentDeadline'
 
 function Progress({ order }) {
   const { t, lang } = useUI()
@@ -25,44 +26,49 @@ function Progress({ order }) {
   )
 }
 
-function Remaining({ deadline, children }) {
-  const { t } = useUI()
-  const [now, setNow] = useState(Date.now)
-  useEffect(() => {
-    if (!deadline) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
-    return () => clearInterval(timer)
-  }, [deadline])
-  if (!deadline) return children
-  const left = Math.max(0, Math.ceil((Date.parse(deadline) - now) / 1000))
-  const display = [Math.floor(left / 60), left % 60].map((n) => String(n).padStart(2, '0')).join(':')
-  return (
-    <>
-      <div className="flex items-center gap-2 text-sm text-stone">
-        <Clock3 size={16} />
-        {left ? <>{t('Төлбөр хийх хугацаа', 'Time left to pay')} <strong className="tabular-nums green">{display}</strong></>
-          : t('Хугацаа дууслаа. Төлөв шинэчлэгдэж байна.', 'Time is up. Updating order status.')}
-      </div>
-      {!!left && children}
-    </>
-  )
-}
-
-export default function OrderCard({ order: o, admin, files, busy, change, pay, artwork, methods, checkout }) {
+export default function OrderCard({ order: o, admin, files, busy, change, artwork }) {
   const { t, lang } = useUI()
   const [confirm, setConfirm] = useState(false)
   const pending = o.status === 'pending' && !o.paid_at
   const number = '#' + o.id.slice(0, 8)
+  const identity = (
+    <span className="flex flex-1 flex-wrap items-center gap-x-3">
+      <strong>{number}</strong>
+      <time className="text-stone text-sm" dateTime={o.created_at}>
+        {new Date(o.created_at).toLocaleDateString(lang === 'mn' ? 'mn-MN' : 'en-GB')}
+      </time>
+    </span>
+  )
+  const status = <span className={'order-tag ' + o.status}>{t(o.status)}</span>
+  const details = <OrderDetails order={o} files={files} artwork={artwork} />
+
+  if (!admin && (o.paid_at || o.status === 'processing' || o.status === 'completed')) {
+    return (
+      <article className="panel confirmed-order">
+        <details>
+          <summary>
+            {identity}
+            <span className="order-overview">
+              {status}
+              <strong>{formatPrice(o.total_price)}</strong>
+            </span>
+            <span className="order-toggle">
+              <span className="show-label">{t('Дэлгэрэнгүй', 'Details')}</span>
+              <span className="hide-label">{t('Хураах', 'Collapse')}</span>
+              <ChevronDown size={18} aria-hidden="true" />
+            </span>
+          </summary>
+          <div className="space-y-5 pt-5 border-t border-sand">{details}</div>
+        </details>
+      </article>
+    )
+  }
+
   return (
     <article className="panel space-y-5">
       <header className="flex items-center gap-x-3 gap-y-2">
-        <div className="flex flex-1 flex-wrap items-center gap-x-3">
-          <strong>{number}</strong>
-          <time className="text-stone text-sm" dateTime={o.created_at}>
-            {new Date(o.created_at).toLocaleDateString(lang === 'mn' ? 'mn-MN' : 'en-GB')}
-          </time>
-        </div>
-        <span className={'order-tag ' + o.status}>{t(o.status)}</span>
+        {identity}
+        {status}
         {pending && 'expires_at' in o && <button className="icon trash" disabled={busy}
           aria-label={t('cancelOrder') + ' ' + number} title={t('cancelOrder')}
           aria-expanded={confirm} onClick={() => setConfirm(!confirm)}>
@@ -72,6 +78,9 @@ export default function OrderCard({ order: o, admin, files, busy, change, pay, a
       {confirm && pending && (
         <div className="p-4 rounded-xl bg-beige" role="group" aria-label={t('cancelOrder')}>
           <p className="text-sm">{t('Захиалгаа цуцлах уу? Захиалга шууд устна. Хадгалсан загварууд хэвээр үлдэнэ.', 'Cancel this order? It will be deleted immediately. Your saved designs will stay available.')}</p>
+          {o.payments?.some((p) => p.status === 'pending') && (
+            <p className="text-sm mt-2">{t('Цуцалсны дараа өмнөх QR кодоор төлбөр бүү хийгээрэй.', 'Do not pay with the previous QR code after cancelling.')}</p>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button className="btn bg-red-700 text-white" disabled={busy}
               onClick={async () => { await change(o.id, 'cancelled'); setConfirm(false) }}>
@@ -81,6 +90,27 @@ export default function OrderCard({ order: o, admin, files, busy, change, pay, a
           </div>
         </div>
       )}
+      {details}
+      {pending && !confirm && (
+        <PaymentDeadline deadline={o.expires_at}>
+          {!admin && o.request_id && o.total_price > 0 &&
+            <Link className="btn primary" to={'/orders/' + o.id + '/payment'}>
+              <QrCode />{t('QPay төлбөр', 'Pay with QPay')}
+            </Link>}
+        </PaymentDeadline>
+      )}
+      {admin && o.status === 'processing' && <button className="btn primary" disabled={busy}
+        onClick={() => { if (window.confirm(number + ' → ' + t('completed') + '?')) change(o.id, 'completed') }}>
+        {t('Захиалга дуусгах', 'Complete order')}<ArrowRight />
+      </button>}
+    </article>
+  )
+}
+
+function OrderDetails({ order: o, files, artwork }) {
+  const { t, lang } = useUI()
+  return (
+    <>
       <Progress order={o} />
       <p className="text-sm break-words">
         {o.recipient_name} · <a className="green font-medium" href={'tel:' + o.phone}>{o.phone}</a>
@@ -114,16 +144,6 @@ export default function OrderCard({ order: o, admin, files, busy, change, pay, a
         <span className="text-sm">{o.paid_at ? t('paid') : t('total')}</span>
         <strong className="text-lg">{formatPrice(o.total_price)}</strong>
       </div>
-      {pending && !confirm && (
-        <Remaining deadline={o.expires_at}>
-          {!admin && o.request_id && o.total_price > 0 &&
-            <PaymentOptions order={o} pay={pay} busy={busy} methods={methods} checkout={checkout} />}
-        </Remaining>
-      )}
-      {admin && o.status === 'processing' && <button className="btn primary" disabled={busy}
-        onClick={() => { if (window.confirm(number + ' → ' + t('completed') + '?')) change(o.id, 'completed') }}>
-        {t('Захиалга дуусгах', 'Complete order')}<ArrowRight />
-      </button>}
-    </article>
+    </>
   )
 }

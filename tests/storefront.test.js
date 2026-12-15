@@ -3,6 +3,7 @@ import { strict as assert } from 'node:assert'
 import { JSDOM } from 'jsdom'
 import { createServer } from 'vite'
 import { createElement as h, act } from 'react'
+import { paymentBanks } from '../src/data/paymentBanks.js'
 
 async function setup(t, project) {
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' })
@@ -40,7 +41,7 @@ async function setup(t, project) {
   return { root, load, supabase, MemoryRouter }
 }
 
-test('only payable orders offer both methods, show the matching QR and clear it on settlement', async (t) => {
+test('only a payable order links to its own payment page without creating invoices on the list', async (t) => {
   const { root, load, supabase, MemoryRouter } = await setup(t, 'orders')
   const { default: Orders } = await load('pages/Orders.jsx')
   const { Preferences } = await load('context/Preferences.jsx')
@@ -66,77 +67,91 @@ test('only payable orders offer both methods, show the matching QR and clear it 
     abortSignal: async () => ({ data: rows }),
   }
   t.mock.method(supabase, 'from', () => query)
-  t.mock.method(supabase.auth, 'getSession', async () => ({ data: { session: { access_token: 'test' } } }))
-  const invoice = t.mock.method(globalThis, 'fetch', async (path, options) => {
-    if (!options.body) return Response.json({ qpay: true, botxon: true })
-    if (path.endsWith('/status')) {
-      rows[3] = { ...order, status: 'processing', paid_at: '2026-01-02' }
-      return Response.json({ paid: true })
-    }
-    if (JSON.parse(options.body).provider === 'botxon') return Response.json({}, { status: 503 })
-    return Response.json({ qpay: { image: 'iVBORw0KGgo=', url: 'https://s.qpay.mn/abc',
-      banks: [{ name: 'Bank', description: 'Банк', link: 'khanbank://q?ref=123' }] } })
-  })
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.error())
   const auth = { value: { user: { id: 'buyer' } } }
   await act(async () => {
     root.render(h(MemoryRouter, null, h(Preferences, null, h(AuthContext.Provider, auth, h(Orders)))))
   })
-  const orders = [...document.querySelectorAll('article')]
-  assert.deepEqual(orders.map((o) => o.querySelectorAll('button').length), [0, 0, 0, 2])
-  const [pay, botxon] = orders[3].querySelectorAll('button')
-  assert.equal(pay.textContent, 'QPay төлбөр')
-  assert.equal(botxon.textContent, 'Botxon төлбөр')
-  await act(async () => botxon.click())
-  assert.deepEqual(JSON.parse(invoice.mock.calls[1].arguments[1].body), { orderId: order.id, provider: 'botxon' })
-  assert.equal(document.querySelector('[role="status"]').textContent, 'Онлайн төлбөр одоогоор идэвхгүй байна.')
-  await act(async () => pay.click())
-  const [path, options] = invoice.mock.calls[2].arguments
-  assert.equal(path, '/api/payments/invoice')
-  assert.deepEqual(JSON.parse(options.body), { orderId: order.id, provider: 'qpay' })
-  assert.equal(orders[3].querySelector('img').src, 'data:image/png;base64,iVBORw0KGgo=')
-  assert.equal(orders[3].querySelector('details a').getAttribute('href'), 'khanbank://q?ref=123')
-  const check = orders[3].querySelector('button')
-  assert.equal(check.textContent, 'Төлбөр шалгах')
-  await act(async () => check.click())
-  assert.equal(orders[3].querySelector('img'), null)
-  assert.equal(orders[3].querySelector('button'), null)
+  const links = document.querySelectorAll('article a[href$="/payment"]')
+  assert.equal(links.length, 1)
+  assert.equal(links[0].getAttribute('href'), '/orders/new-order/payment')
+  assert.equal(fetch.mock.callCount(), 0)
 })
 
-test('Botxon works independently of direct QPay and rechecks the invoice on return from a bank app', async (t) => {
-  const { root, load, supabase, MemoryRouter } = await setup(t, 'botxon')
+test('customer orders fold on confirmation and keep their own open state across refreshes', async (t) => {
+  const { root, load, supabase, MemoryRouter } = await setup(t, 'order-summary')
   const { default: Orders } = await load('pages/Orders.jsx')
   const { Preferences } = await load('context/Preferences.jsx')
   const { AuthContext } = await load('hooks/store.js')
-  const order = { id:'order', created_at:'2026-01-01', request_id:'key', status:'pending',
-    order_items:[], total_price:100, payments:[] }
-  const query = {select:()=>query, order:()=>query, eq:()=>query, abortSignal:async () => ({data:[{...order}]})}
+  const order = {
+    id: '12345678-order', request_id: 'request', created_at: '2026-12-15', status: 'pending',
+    total_price: 100, order_items: [], note: 'Front print', phone: '12345678',
+  }
+  const completed = { ...order, id: '87654321-order', paid_at: '2026-12-15', status: 'completed' }
+  const query = {
+    select: () => query, order: () => query, eq: () => query,
+    abortSignal: async () => ({ data: [{ ...order }, { ...completed }] }),
+  }
   t.mock.method(supabase, 'from', () => query)
+  const auth = { value: { user: { id: 'buyer' } } }
+  await act(async () => root.render(
+    h(MemoryRouter, null, h(Preferences, null, h(AuthContext.Provider, auth, h(Orders)))),
+  ))
+  const [first, second] = document.querySelectorAll('article')
+  assert.equal(first.querySelector('details'), null)
+  assert.ok(first.querySelector('a[href$="/payment"]'))
+  assert.equal(second.querySelector('details').open, false)
+  assert.match(second.querySelector('summary').textContent, /Дууссан/)
+  const refresh = () => act(async () => document.querySelector('main button[aria-label="Шинэчлэх"]').click())
+  Object.assign(order, { status: 'processing', paid_at: '2026-12-15' })
+  await refresh()
+  const summary = first.querySelector('summary')
+  assert.equal(first.querySelector('details').open, false)
+  assert.equal(first.querySelector('a[href$="/payment"]'), null)
+  assert.match(summary.textContent, /#12345678/)
+  assert.equal(summary.querySelector('time').dateTime, order.created_at)
+  assert.match(summary.textContent, /Бэлтгэж байна/)
+  assert.match(summary.textContent, /100₮/)
+  assert.doesNotMatch(summary.textContent, /Front print/)
+  await act(async () => summary.click())
+  assert.equal(first.querySelector('details').open, true)
+  assert.match(first.querySelector('details').textContent, /Front print/)
+  assert.equal(second.querySelector('details').open, false)
+  await refresh()
+  assert.equal(first.querySelector('details').open, true)
+  await act(async () => first.querySelector('summary').click())
+  assert.equal(first.querySelector('details').open, false)
+})
+
+test('opening the payment route again verifies payment on return from a banking app', async (t) => {
+  const { root, load, supabase, MemoryRouter } = await setup(t, 'botxon')
+  const { Routes, Route } = await import('react-router-dom')
+  const { default: Payment } = await load('pages/Payment.jsx')
+  const { Preferences } = await load('context/Preferences.jsx')
+  const { AuthContext } = await load('hooks/store.js')
   t.mock.method(supabase.auth, 'getSession', async () => ({data:{session:{access_token:'user'}}}))
   Object.defineProperty(document, 'hidden', {value:false})
   const request = t.mock.method(globalThis, 'fetch', async (path, options) => {
-    if (!options.body) return Response.json({qpay:false,botxon:true})
-    if (path.endsWith('/invoice')) {
-      assert.equal(JSON.parse(options.body).provider, 'botxon')
-      return Response.json({botxon:{image:'iVBORw0KGgo=',url:'https://s.qpay.mn/link',banks:[]}})
-    }
+    assert.deepEqual(JSON.parse(options.body), {orderId:'order'})
+    if (path.endsWith('/invoice')) return Response.json({amount:100,
+      botxon:{image:'iVBORw0KGgo=',url:'https://s.qpay.mn/link',banks:[{link:'most://q?data=42'}]}})
     assert.equal(path, '/api/payments/status')
-    order.paid_at = '2026-01-01'
-    order.status = 'processing'
     return Response.json({paid:true})
   })
   const auth = {value:{user:{id:'buyer'}}}
-  await act(async () => root.render(h(MemoryRouter,null,h(Preferences,null,h(AuthContext.Provider,auth,h(Orders))))))
-  const [qpay,botxon] = document.querySelectorAll('article button')
-  assert.ok(qpay.disabled && !botxon.disabled)
-  await act(async () => botxon.click())
-  assert.match(document.querySelector('article img').alt,/Botxon QR/)
-  assert.equal(document.querySelector('article a.btn').href,'https://s.qpay.mn/link')
+  await act(async () => root.render(h(MemoryRouter,{initialEntries:['/orders/order/payment']},
+    h(Preferences,null,h(AuthContext.Provider,auth,h(Routes,null,
+      h(Route,{path:'/orders/:orderId/payment',element:h(Payment)})))))))
+  assert.match(document.querySelector('main img').alt,/QPay QR/)
+  assert.equal(document.querySelector('.bank-apps'), null)
+  assert.ok(document.querySelector('.payment-content.qr-only'))
+  assert.equal(document.querySelector('main a.btn').href,'https://s.qpay.mn/link')
   await act(async () => window.dispatchEvent(new window.Event('focus')))
-  assert.equal(request.mock.callCount(),3)
-  assert.equal(document.querySelector('article img'), null)
-  assert.match(document.querySelector('article').textContent,/Бэлтгэж байна/)
+  assert.equal(request.mock.callCount(),2)
+  assert.equal(document.querySelector('main img'), null)
+  assert.match(document.querySelector('main').textContent,/Төлбөр амжилттай/)
   await act(async () => window.dispatchEvent(new window.Event('focus')))
-  assert.equal(request.mock.callCount(),3)
+  assert.equal(request.mock.callCount(),2)
 })
 
 test('guest can switch preferences, choose an in-stock variant and reach the sign-in guard', async (t) => {
@@ -375,7 +390,28 @@ test('saved previews use a changeable sample color for orphaned prints and honor
   assert.equal(document.querySelector('.swatch'),null)
 })
 
-test('checkout takes optional print notes without requiring a delivery address', async (t) => {
+test('payment apps follow the requested order and only use distinct links from the invoice', () => {
+  const schemes = ['most', 'socialpay-payment', 'mbank', 'khanbank', 'toki', 'monpay', 'tdbbankv2',
+    'tdbwallet', 'statebankmongolia', 'statebank', 'xacbank', 'digipay', 'mbank']
+  const links = schemes.map((scheme, i) => ({ link: scheme + '://q?ref=' + i }))
+  links[1].description = 'Голомт банк'
+  const apps = paymentBanks(links)
+  assert.deepEqual(apps.map((b) => b.mn), ['Хас банк', 'Төрийн банк', 'ХХБ (TDB)', 'MonPay',
+    'Toki', 'Хаан банк', 'SocialPay', 'М банк'])
+  assert.equal(apps[1].link, links[8].link)
+  assert.equal(apps[6].showGolomt, true)
+  assert.equal(apps[6].link, links[1].link)
+  const separate = paymentBanks([...links, {link:'golomt://q?ref=abc+123'}])
+  assert.deepEqual(separate.map((b) => b.en), ['XacBank', 'State Bank', 'TDB', 'MonPay',
+    'Toki', 'Golomt Bank', 'Khan Bank', 'SocialPay', 'M Bank'])
+  assert.equal(separate[5].link, 'golomt://q?ref=abc+123')
+  assert.equal(separate[7].showGolomt, false)
+  assert.deepEqual(paymentBanks([{link:'most://q?ref=1'}, {link:'tdbwallet://q?ref=2'}]), [])
+  assert.deepEqual(paymentBanks([null, {link: 2}, {link:'mbank://'}]), [])
+  assert.deepEqual(paymentBanks(null), [])
+})
+
+test('checkout passes the new ID to automatic QR and bank links without a provider selector', async (t) => {
   const { root, load, supabase, MemoryRouter } = await setup(t, 'checkout')
   const { default: Checkout } = await load('pages/Checkout.jsx')
   const { Preferences } = await load('context/Preferences.jsx')
@@ -384,9 +420,24 @@ test('checkout takes optional print notes without requiring a delivery address',
   const cart = { valid:true, items:[{id:'item',variantId:'variant',price:20,quantity:1}], totalPrice:20, clear:t.mock.fn() }
   const rpc = t.mock.method(supabase,'rpc',async () => ({data:'new-order',error:null}))
   t.mock.property(globalThis,'FormData',window.FormData)
+  const { Routes, Route } = await import('react-router-dom')
+  const { default: Payment } = await load('pages/Payment.jsx')
+  t.mock.method(supabase.auth, 'getSession', async () => ({data:{session:{access_token:'user'}}}))
+  const invoice = t.mock.method(globalThis,'fetch',async (path, options) => {
+    assert.equal(path,'/api/payments/invoice')
+    assert.deepEqual(JSON.parse(options.body),{orderId:'new-order'})
+    return Response.json({amount:20,botxon:{image:'iVBORw0KGgo=',url:'https://s.qpay.mn/123',
+      banks:[{name:'Khan bank',link:'khanbank://q?data=123+abc',logo:'https://qpay.mn/q/logo/khan.png'},
+        {name:'M bank',link:'mbank://q?data=123',logo:'https://qpay.mn/q/logo/m.png'},
+        {name:'Social Pay',description:'Голомт банк',link:'socialpay-payment://q?data=456'},
+        {name:'Khan bank',link:'khanbank://q?data=duplicate'},
+        {name:'More',link:'more://q?tx=42'}]}})
+  })
+  const routes = h(Routes,null,h(Route,{path:'/',element:h(Checkout)}),
+    h(Route,{path:'/orders/:orderId/payment',element:h(Payment)}))
   const providers = [[MemoryRouter,{}],[Preferences,{}],[AuthContext.Provider,{value:auth}],
     [ProductContext.Provider,{value:{refreshProducts:t.mock.fn()}}],[CartContext.Provider,{value:cart}]]
-  await act(async () => root.render(providers.reduceRight((child,[provider,props]) => h(provider,props,child),h(Checkout))))
+  await act(async () => root.render(providers.reduceRight((child,[provider,props]) => h(provider,props,child),routes)))
   const field = document.querySelector('textarea[name="details"]')
   assert.equal(field.required,false)
   assert.equal(document.querySelector('[name="address"]'),null)
@@ -395,4 +446,18 @@ test('checkout takes optional print notes without requiring a delivery address',
   await act(async () => document.querySelector('form').requestSubmit())
   assert.equal(rpc.mock.calls[0].arguments[1].delivery, 'Front logo')
   assert.equal(cart.clear.mock.callCount(),1)
+  assert.equal(invoice.mock.callCount(),1)
+  assert.match(document.querySelector('.payment-qr').src,/^data:image\/png;base64,/)
+  const apps = document.querySelectorAll('.bank-tile')
+  assert.equal(apps.length,3)
+  assert.equal(apps[0].getAttribute('href'),'khanbank://q?data=123+abc')
+  assert.match(apps[0].textContent,/Хаан банк/)
+  assert.equal(apps[1].getAttribute('href'),'socialpay-payment://q?data=456')
+  assert.match(apps[1].textContent,/SocialPay.*Голомт банк/)
+  assert.equal(apps[2].querySelector('img').src,'https://qpay.mn/q/logo/m.png')
+  await act(async () => apps[2].querySelector('img').dispatchEvent(new window.Event('error')))
+  assert.equal(apps[2].querySelector('img').getAttribute('src'),'/images/banks/mbank.webp')
+  assert.equal(apps[2].getAttribute('href'),'mbank://q?data=123')
+  assert.equal(document.querySelector('a[href^="more:"]'),null)
+  assert.doesNotMatch(document.body.textContent,/Botxon|Төлбөрийн хэлбэр/)
 })

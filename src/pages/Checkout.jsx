@@ -57,7 +57,7 @@ export default function Checkout() {
       sessionStorage.setItem('ag.request', JSON.stringify({ fingerprint, request }))
       const lines = []
       for (const item of items) lines.push(await prepareLine(item, user.id, request))
-      const { error: issue } = await supabase.rpc('place_order', {
+      const { data: orderId, error: issue } = await supabase.rpc('place_order', {
         request_key: request,
         recipient: data.get('name'),
         contact: data.get('phone').replaceAll(' ', ''),
@@ -69,9 +69,10 @@ export default function Checkout() {
         if (issue.message === 'Checkout cancelled') sessionStorage.removeItem('ag.request')
         throw issue
       }
+      if (!orderId) throw new Error('Missing order ID')
       clear()
       sessionStorage.removeItem('ag.request')
-      navigate('/orders', { replace: true })
+      navigate('/orders/' + orderId + '/payment', { replace: true })
     } catch {
       setError(true)
     } finally {
@@ -131,7 +132,7 @@ export default function Checkout() {
             </p>
           )}
           <button className="btn primary w-full" disabled={legacy || !valid || busy}>
-            {busy ? t('loading') : t('Захиалга илгээх', 'Place order')}
+            {busy ? t('loading') : t('Төлбөр төлөх', 'Continue to payment')}
           </button>
         </form>
         <aside className="panel space-y-5 h-fit">

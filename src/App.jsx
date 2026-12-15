@@ -15,6 +15,7 @@ import NotFound from './pages/NotFound'
 const DesignEditor = lazy(() => import('./pages/DesignEditor'))
 const AdminProducts = lazy(() => import('./pages/AdminProducts'))
 const Checkout = lazy(() => import('./pages/Checkout'))
+const Payment = lazy(() => import('./pages/Payment'))
 const Orders = lazy(() => import('./pages/Orders'))
 const Profile = lazy(() => import('./pages/Profile'))
 const SavedDesigns = lazy(() => import('./pages/SavedDesigns'))
@@ -49,6 +50,7 @@ export default function App() {
               </ProtectedRoute>
             }
           />
+          <Route path="/orders/:orderId/payment" element={<ProtectedRoute><Payment /></ProtectedRoute>} />
           <Route
             path="/orders"
             element={

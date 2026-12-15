@@ -78,7 +78,7 @@ Suggested commit — `feat(payments): gate Vercel invoice and webhook handlers b
 
 - `api/payments/invoice.js`, `api/payments/status.js` and `api/payments/webhook.js` expose the respective Vercel POST entry points.
 - `server/payments.js` checks authorization, request ownership, invoice reuse and raw callback signatures.
-- `server/gateway.js` contains the unverified Botxon adapter, receipt checks and signature function.
+- `server/gateway.js` implements Botxon Gateway v1, receipt checks and webhook verification. See [checkout and bank apps](payments.md).
 - `supabase/08_payments.sql` adds RLS, invoice uniqueness and transactional settlement.
 - `supabase/00_reset.sql` registers new objects in the existing destructive development reset procedure. It was not executed.
 - `vercel.json` routes SPA URLs while excluding API and asset paths.

@@ -30,6 +30,5 @@ drop policy if exists order_files_no_delete on storage.objects;
 drop function if exists public.add_product(jsonb,jsonb);
 drop function if exists public.place_order(uuid,text,text,text,jsonb);
 drop function if exists public.order_artwork();
-drop function if exists public.settle_qpay_payment(uuid,text,uuid,text,integer,text);
 drop function if exists public.settle_payment(text,uuid,integer,text);
 drop function if exists public.is_admin();

@@ -3,25 +3,15 @@ import { waitUntil } from '@vercel/functions'
 import { setTimeout as delay } from 'node:timers/promises'
 import { InvoiceRejected, safeUrl } from './checkout.js'
 import { botxonEnabled, issueInvoice, reconcile, verifySignature } from './gateway.js'
-import { callbackReference, cancelQpay, confirmQpay, issueQpay, qpayEnabled } from './qpay.js'
 
 const env = process.env
 const isUuid = (value) => typeof value === 'string' &&
   /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(value)
 
-function https(value) {
-  try { return Boolean(safeUrl(value)) } catch { return false }
+export function methods() {
+  return { botxon: Boolean(env.SUPABASE_SERVICE_ROLE_KEY && env.VITE_SUPABASE_URL && botxonEnabled()) }
 }
 
-export function methods() {
-  const ready = Boolean(env.SUPABASE_SERVICE_ROLE_KEY && env.VITE_SUPABASE_URL)
-  const qpay = ready && qpayEnabled() && https(env.APP_ORIGIN)
-  return {
-    qpay,
-    botxon: ready && botxonEnabled(),
-    sandbox: qpay && env.QPAY_ENV === 'sandbox',
-  }
-}
 export function respond(body = {}, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } })
 }
@@ -64,51 +54,27 @@ async function botxonCallback(req, db) {
   return respond({ ok: true })
 }
 
-async function qpayCallback(req, db) {
-  const ref = callbackReference(req.url)
-  if (!ref) return respond({}, 401)
-  const { data: payment, error } = await db.from('payments').select('*')
-    .eq('provider', 'qpay').eq('sandbox', env.QPAY_ENV === 'sandbox').eq('id', ref).maybeSingle()
-  if (error) throw error
-  if (!payment) return respond({}, 404)
-  if (!payment.callback_at) {
-    payment.callback_at = new Date().toISOString()
-    const stamp = await db.from('payments').update({ callback_at: payment.callback_at })
-      .eq('id', ref).is('callback_at', null)
-    if (stamp.error) throw stamp.error
-  }
-  const state = await confirmQpay(db, payment)
-  if (state === 'pending') return respond({}, 503)
-  return new Response('SUCCESS', { headers: { 'Cache-Control': 'no-store' } })
+function checkout(payment, order) {
+  const details = { amount: order.total_price, expiresAt: order.expires_at }
+  if (payment.checkout_data) return respond({ ...details, botxon: payment.checkout_data })
+  return respond({ ...details, url: safeUrl(payment.checkout_url) })
 }
 
-function checkout(payment) {
-  if (payment.provider === 'qpay') return respond({ qpay: payment.checkout_data, sandbox: payment.sandbox })
-  if (payment.checkout_data) return respond({ botxon: payment.checkout_data })
-  return respond({ url: safeUrl(payment.checkout_url) })
-}
-
-async function reserve(db, order, userId, provider, existing) {
-  let payment = existing
-  if (payment) {
-    if (payment.provider !== provider)
-      return respond({ error: 'other_provider', provider: payment.provider }, 409)
-    if (payment.status === 'paid') return respond({ paid: true })
-    if (payment.status === 'pending') return checkout(payment)
-    // Neither API guarantees a safe replay after a lost POST response.
+async function reserve(db, order, existing) {
+  if (existing) {
+    if (existing.status === 'paid') return respond({ paid: true })
+    if (existing.status === 'pending') return checkout(existing, order)
+    // A timed-out invoice request might have succeeded. Never replay it blindly.
     return respond({ error: 'creating' }, 409)
-  } else {
-    const { data, error } = await db.from('payments').insert({
-      order_id: order.id, amount: order.total_price, provider,
-      sandbox: provider === 'qpay' && env.QPAY_ENV === 'sandbox',
-    }).select('*').single()
-    if (error?.code === '23505') return respond({ error: 'creating' }, 409)
-    if (error) throw error
-    payment = data
   }
+  const { data: payment, error: insertError } = await db.from('payments').insert({
+    order_id: order.id, amount: order.total_price, provider: 'botxon',
+  }).select('*').single()
+  if (insertError?.code === '23505') return respond({ error: 'creating' }, 409)
+  if (insertError) throw insertError
   let issued
   try {
-    issued = provider === 'qpay' ? await issueQpay(payment, userId) : await issueInvoice(payment)
+    issued = await issueInvoice(payment)
   } catch (error) {
     if (error instanceof InvoiceRejected) {
       await db.from('payments').update({ status: 'failed' }).eq('id', payment.id).eq('status', 'creating')
@@ -118,47 +84,19 @@ async function reserve(db, order, userId, provider, existing) {
   }
   const result = await db.from('payments').update(issued)
     .eq('id', payment.id).eq('order_id', order.id).eq('status', 'creating').select('id').maybeSingle()
-  if (result.error || !result.data) {
-    // The order may have expired while the gateway was responding.
-    if (provider === 'qpay' && (!result.error || result.error.code === 'P0001'))
-      await cancelQpay(issued.invoice_id)
-    throw new Error('Could not attach invoice')
-  }
-  return checkout({ ...payment, ...issued })
-}
-
-// Use the caller's RLS permissions for both customers and administrators.
-async function cancelOrder(token, orderId) {
-  const db = createClient(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: { Authorization: 'Bearer ' + token } },
-  })
-  const { data: payment, error } = await db.from('payments')
-    .select('invoice_id,sandbox,provider,status').eq('order_id', orderId)
-    .eq('provider', 'qpay').in('status', ['creating', 'pending']).maybeSingle()
-  if (error) throw error
-  if (!payment || payment.sandbox !== (env.QPAY_ENV === 'sandbox')) return respond({}, 409)
-  if (payment.status === 'pending') {
-    if (!payment.invoice_id) return respond({}, 409)
-    await cancelQpay(payment.invoice_id)
-  }
-  const result = await db.rpc('change_order_status', { order_key: orderId, next_status: 'cancelled' })
-  if (result.error) throw result.error
-  return respond({ cancelled: result.data })
+  if (result.error || !result.data) throw new Error('Could not attach invoice')
+  return checkout(issued, order)
 }
 
 export function endpoint(action) {
   return async function handler(req) {
     if (req.method !== 'POST') return respond({}, 405)
-    const enabled = methods()
-    if ((!enabled.qpay && !enabled.botxon) || (action === 'webhook' && !enabled.botxon) ||
-        (['cancel', 'qpay'].includes(action) && !enabled.qpay)) return respond({ error: 'unavailable' }, 503)
+    if (!methods().botxon) return respond({ error: 'unavailable' }, 503)
     try {
       const db = createClient(env.VITE_SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY, {
         auth: { persistSession: false, autoRefreshToken: false },
       })
       if (action === 'webhook') return await botxonCallback(req, db)
-      if (action === 'qpay') return await qpayCallback(req, db)
       const token = req.headers.get('authorization')?.match(/^Bearer (\S+)$/)?.[1]
       if (!token) return respond({}, 401)
       const { data: { user }, error: authError } = await db.auth.getUser(token)
@@ -166,7 +104,7 @@ export function endpoint(action) {
       const body = await req.json().catch(() => null)
       const orderId = body?.orderId
       if (!isUuid(orderId)) return respond({}, 400)
-      if (action === 'cancel') return await cancelOrder(token, orderId)
+      if (body.provider != null && body.provider !== 'botxon') return respond({}, 400)
       const { data: order, error: readError } = await db.from('orders')
         .select('id,total_price,paid_at,request_id,status,expires_at')
         .eq('id', orderId).eq('user_id', user.id).maybeSingle()
@@ -179,22 +117,14 @@ export function endpoint(action) {
       const { data: existing, error } = await db.from('payments').select('*')
         .eq('order_id', orderId).neq('status', 'failed').maybeSingle()
       if (error) throw error
-      // Old clients sent no provider and used the original gateway.
-      const provider = action === 'status' ? existing?.provider : (body.provider ?? 'botxon')
-      if (action === 'status' && !existing) return respond({ paid: false })
-      if (!['qpay', 'botxon'].includes(provider)) return respond({}, 400)
-      if (!enabled[provider]) return respond({ error: 'unavailable' }, 503)
-      if (existing && (existing.amount !== order.total_price || existing.currency !== 'MNT' ||
-        (existing.provider === 'qpay' && existing.sandbox !== enabled.sandbox))) return respond({}, 409)
+      if (existing && (existing.provider !== 'botxon' || existing.amount !== order.total_price ||
+        existing.currency !== 'MNT')) return respond({}, 409)
       if (action === 'status') {
-        if (provider === 'botxon') {
-          const state = await reconcile(db, existing)
-          return respond({ paid: state === 'paid', failed: state === 'failed' })
-        }
-        const state = await confirmQpay(db, existing)
-        return respond({ paid: state === 'paid', sandboxConfirmed: state === 'sandbox' })
+        if (!existing) return respond({ paid: false })
+        const state = await reconcile(db, existing)
+        return respond({ paid: state === 'paid', failed: state === 'failed' })
       }
-      return await reserve(db, order, user.id, provider, existing)
+      return await reserve(db, order, existing)
     } catch {
       return respond({ error: 'payment_error' }, 502)
     }

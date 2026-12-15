@@ -1,0 +1,87 @@
+.payment-page {
+  width: min(92%, 890px);
+  margin: 0 auto;
+  padding: clamp(1.5rem, 4vw, 3.5rem) 0 4rem;
+}
+.payment-content {
+  display: grid;
+  grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
+  gap: 1.25rem;
+  align-items: start;
+  margin-top: 1rem;
+}
+.payment-content.qr-only {
+  display: block;
+  max-width: 400px;
+  margin-inline: auto;
+}
+.payment-qr {
+  width: min(100%, 248px);
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 14px;
+  border: 1px solid #ecefee;
+  background: white;
+  padding: 10px;
+}
+.bank-apps {
+  min-width: 0;
+  padding: clamp(12px, 2vw, 24px);
+  background: var(--color-beige);
+  border-radius: 20px;
+}
+.bank-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(6px, 1vw, 10px);
+}
+.bank-tile {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: center;
+  text-align: center;
+  padding: 12px 4px;
+  border-radius: 13px;
+  background: var(--paper);
+  font-weight: 500;
+  font-size: clamp(11px, 1.25vw, 13px);
+}
+.bank-tile:hover, .bank-tile:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--green);
+  transform: translateY(-2px);
+}
+.bank-tile img, .bank-initials {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: white;
+  object-fit: contain;
+}
+.bank-initials {
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--green);
+  font-size: 18px;
+  font-weight: 750;
+}
+.bank-tile span:last-child {
+  max-width: 100%;
+  line-height: 1.35;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.bank-tile small { font-size: 0.9em; }
+@media (max-width: 750px) {
+  .payment-page { max-width: 510px; }
+  .payment-content { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  .payment-content .panel { padding: 18px; gap: 12px; }
+  .payment-qr { width: min(64vw, 212px); }
+  .bank-tile { font-size: 11px; }
+  .bank-tile img, .bank-initials { width: 36px; height: 36px; }
+}
+@media (max-width: 335px) {
+  .bank-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

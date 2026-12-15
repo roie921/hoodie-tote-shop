@@ -42,7 +42,7 @@ After either base setup, apply [the order lifecycle migration](supabase/migratio
 - On staging, submit an order with a print note and one with no note. Verify that the customer and admin can see the note. The existing RPC parameter `delivery` now carries optional text for `orders.note`. No address is required.
 - Confirm manual and timed cancellation delete the order and lines, return stock exactly once and retain the design. A private hash rejects checkout retries after cancellation. If an unpaid invoice exists, it retains its original reference in `payments.cancelled_order_id` for reconciliation. Paid orders cannot be cancelled. The local test runs the expiry SQL with a simulated job registry.
 - Only verified payment settlement moves pending orders to processing. In `/admin/orders`, admins can cancel pending orders, download order files and complete processing orders. `/admin/products` includes inventory filters. Orders refresh automatically while the page is visible.
-- Manual direct QPay cancellation uses the invoice DELETE endpoint. Botxon v1 in the supplied guide has no cancellation endpoint. Automatic expiry closes the local order only. Confirm provider-side expiry and the procedure for reviewing late receipts before taking real payments.
+- Botxon v1 in the supplied guide has no cancellation endpoint. Automatic expiry closes the local order only. Confirm provider-side expiry and the procedure for reviewing late receipts before taking real payments.
 
 ## Orders and artwork
 
@@ -54,12 +54,10 @@ The browser uploads order artwork to the private `custom-designs` bucket before 
 
 ## Vercel and payments
 
-The public email and phone in [siteInfo.js](src/data/siteInfo.js) can be overridden by `VITE_CONTACT_EMAIL` and `VITE_CONTACT_PHONE`. Keep private values on the server. Use an HTTPS `APP_ORIGIN` with the deployed domain. Run the checkout and account tests against a staging project, including refresh, two different accounts and private design downloads. Vite by itself does not run the serverless functions.
+Apply [payment storage](supabase/migrations/20261215103253_payment_providers.sql) followed by [Botxon only](supabase/migrations/20261215113713_botxon_only.sql) after both account and order migrations. Skip previously installed migrations. Existing payment records are retained.
 
-Apply [payment providers](supabase/migrations/20261215103253_payment_providers.sql) once after order details and cancellation. This migration supports both previous database paths. The existing unique reservation permits one active invoice per order. Server-side settlement keeps the stock, expiry and authorization checks in the previous migrations.
+Checkout opens `/orders/:orderId/payment` immediately after submission. Botxon Gateway v1 is the only payment provider. The payment page displays the invoice's QPay QR, app logos and links. See [setup and verification](docs/payments.md). The Vercel functions require the Supabase server key and Botxon settings. Register `/api/payments/webhook` with Botxon.
 
-See [QPay and Botxon setup, verification and file changes](docs/payments.md). The [Vercel functions](https://vercel.com/docs/functions/runtimes/node-js) expose independent payment choices. QPay uses Merchant V2 directly. Botxon Gateway v1 provides its own QPay QR and bank links. Configure the three Botxon settings and register `/api/payments/webhook` with Botxon. Set `BOTXON_ENABLED=false` to disable it. Direct QPay credentials are optional for Botxon. Verify the registered URL and merchant credentials before accepting live payments.
-
-`GET /api/payments/invoice` reports only availability flags. `POST /api/payments/invoice` accepts an orderId and provider. `POST /api/payments/status` and `POST /api/payments/cancel` accept an orderId. These POST routes require a Supabase bearer token. `POST /api/payments/qpay` and `POST /api/payments/webhook` receive provider callbacks.
+The public email and phone in [siteInfo.js](src/data/siteInfo.js) can be overridden by `VITE_CONTACT_EMAIL` and `VITE_CONTACT_PHONE`. Keep private values on the server. Vite by itself does not run the serverless functions.
 
 See [Changes by phase](docs/changes.md) and [photo assets and prompts](docs/assets.md).

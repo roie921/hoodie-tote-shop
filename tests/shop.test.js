@@ -62,7 +62,7 @@ test('mock gateway binds status and amount to stored invoice', async (t) => {
   const event = { invoiceId:'i', orderRef:'o', amount:123, paymentId:'txn' }
   for (const invalid of [{invoiceId:'x'}, {orderRef:'wrong'}, {amount:1}])
     await assert.rejects(reconcile(db, payment, {...event,...invalid}), /notification mismatch/)
-  await assert.rejects(reconcile(db, { ...payment, provider: 'qpay' }), /Unexpected provider/)
+  await assert.rejects(reconcile(db, { ...payment, provider: 'other' }), /Unexpected provider/)
   receipt.orderRef = 'wrong'
   await assert.rejects(reconcile(db, payment), /mismatch/)
   receipt.orderRef = 'o'
@@ -108,7 +108,6 @@ test('payment handlers fail closed and only reconcile signed, confirmed receipts
     SUPABASE_SERVICE_ROLE_KEY: 'fake',
     BOTXON_WEBHOOK_SECRET: 'test',
     BOTXON_GATEWAY_KEY: 'fake',
-    APP_ORIGIN: 'https://shop.example.test',
     BOTXON_GATEWAY_URL: 'https://botxon.chat',
   })
   const calls = []

@@ -318,6 +318,48 @@ footer a:hover,
   background: var(--tint);
   border-radius: 16px;
 }
+.confirmed-order {
+  --order-inset: clamp(14px, 3vw, 28px);
+  padding: 0;
+}
+.confirmed-order summary {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vw, 24px);
+  padding: 16px var(--order-inset);
+  border-radius: inherit;
+  list-style: none;
+  cursor: pointer;
+}
+.confirmed-order summary::-webkit-details-marker { display: none }
+.confirmed-order summary + div {
+  margin-inline: var(--order-inset);
+  padding-bottom: var(--order-inset);
+}
+.order-overview, .order-toggle {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.order-toggle {
+  gap: 6px;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 600;
+}
+.confirmed-order summary:hover .order-toggle { text-decoration: underline }
+.confirmed-order details:not([open]) .hide-label,
+.confirmed-order details[open] .show-label { display: none }
+.confirmed-order details[open] .order-toggle svg { transform: rotate(180deg) }
+@media (max-width: 680px) {
+  .confirmed-order summary > span:first-child, .order-overview {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .order-overview { align-items: flex-end }
+  .order-toggle span { display: none }
+}
 .order-progress {
   display: grid;
   grid-template-columns: repeat(3,minmax(0,1fr));
