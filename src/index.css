@@ -123,6 +123,24 @@ footer a:hover,
 .icon:hover {
   background: var(--color-beige);
 }
+.contact-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  gap: 8px;
+}
+.contact-links svg, .contact-links a:hover {
+  color: var(--green);
+}
+.trash {
+  color: var(--color-stone);
+  min-width: 42px;
+  height: 42px;
+}
+.trash:hover, .trash:focus-visible {
+  background: #fdeaea;
+  color: #ac2828;
+}
 .icon svg {
   width: 21px;
   stroke-width: 1.75;
@@ -198,6 +216,106 @@ footer a:hover,
   border: 1px solid var(--color-sand);
   border-radius: 18px;
   padding: clamp(18px, 3vw, 32px);
+}
+.account-page {
+  width: min(91%, 940px);
+  margin: 32px auto 0;
+  display: grid;
+  gap: 26px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.account-nav {
+  display: flex;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--color-sand);
+  gap: 4px 24px;
+  font-weight: 560;
+  font-size: 14px;
+  color: var(--color-stone);
+}
+.account-nav a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 14px;
+  border-bottom: 2px solid transparent;
+}
+.account-nav a.active { border-color: var(--accent) }
+.account-avatar {
+  color: var(--green);
+  background: var(--tint);
+  border-radius: 50%;
+  padding: 16px;
+}
+.shortcut {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 6px 12px;
+  padding: 22px;
+}
+.shortcut svg { color: var(--green); width: 20px }
+.shortcut span { grid-column: 2 / -1; font-size: 14px; color: var(--color-stone) }
+.shortcut:hover { border-color: var(--green) }
+.metric {
+  padding: 18px;
+  background: var(--color-beige);
+  color: var(--color-stone);
+  font-size: 14px;
+  border-radius: 16px;
+}
+.metric strong {
+  display: block;
+  margin-top: 6px;
+  color: var(--color-ink);
+  font-size: clamp(18px, 2.3vw, 26px);
+  letter-spacing: -.03em;
+}
+.order-tag {
+  font-size: 12px;
+  font-weight: 650;
+  padding: 6px 11px;
+  color: var(--green);
+  background: var(--tint);
+  border-radius: 16px;
+}
+.order-tag.cancelled { color: var(--color-stone); background: var(--color-beige) }
+.order-progress {
+  display: grid;
+  grid-template-columns: repeat(4,minmax(0,1fr));
+  color: var(--color-stone);
+  font-size: clamp(11px, 1.4vw, 13px);
+  text-align: center;
+  line-height: 1.4;
+}
+.order-progress li { position: relative; overflow-wrap: anywhere }
+.order-progress li + li::before {
+  content: '';
+  position: absolute;
+  right: 50%;
+  top: 11px;
+  width: 100%;
+  height: 2px;
+  background: var(--color-sand);
+}
+.order-progress span {
+  display: grid;
+  place-items: center;
+  position: relative;
+  z-index: 1;
+  background: var(--color-beige);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  margin: 0 auto 7px;
+  font-weight: 600;
+}
+.order-progress .reached { color: var(--green); font-weight: 600 }
+.order-progress .reached span, .order-progress li.reached::before { background: var(--accent); color: white }
+.order-progress time { display: block; font-size: 11px; font-weight: 400; color: var(--color-stone) }
+@media (max-width: 640px) {
+  .account-nav { flex-wrap: nowrap; gap: 6px; font-size: 12px }
+  .account-nav a { flex: 1; flex-direction: column; text-align: center; padding: 8px 0 12px }
+  .account-page { margin-top: 16px; gap: 20px }
 }
 .title {
   font-size: clamp(26px, 2.5vw, 40px);

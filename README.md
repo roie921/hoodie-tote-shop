@@ -10,7 +10,21 @@ Run `npm test`, `npm run lint` and `npm run build`. Tests use an isolated Postgr
 
 ## Database upgrade
 
-Back up the target and review the seed prices, 20-unit sample stocks and names in [06_catalog.sql](supabase/06_catalog.sql) before use. Existing inventory and prices take precedence. For an existing installation of scripts 01–04, run the following new migrations once, in order, in a staging Supabase SQL editor.
+Back up the target and test on a staging copy first. Review the sample prices, 20-unit stocks for new variants and names before publishing. Existing inventory and prices take precedence. Choose one path only.
+
+### Shop with the original payments table
+
+For the 01–03 shop with `payments.payment_id`, numeric `payments.amount` and no `orders.request_id`, use **[existing_shop.sql](supabase/upgrades/existing_shop.sql) only**. In Supabase SQL Editor, open a new query, paste the entire current file and run once. It bundles the Storage setup from 04, migrations 06 and 07 and a compatible payment upgrade. Do not run 00 or the separate 06–08 scripts on this path.
+
+If the earlier script stopped with `P0001: Check 04_storage.sql`, replace that query with the updated file. It creates a missing private `custom-designs` bucket and missing policies, preserving existing files and bucket limits. A public bucket stops the transaction. Check whether existing public links are in use before changing its visibility. Keep Storage RLS enabled.
+
+The transaction preserves existing orders and payment IDs. It leaves historical currency and order request keys unset. It removes the one-design-per-product constraint, allows a new invoice reservation status in legacy status checks, and limits customer payment access to reading their own records. The script checks the original triggers, private Storage setup and possible invoice conflicts. If it fails, review the error before retrying. Do not remove payment records to get past a conflict.
+
+Confirm `checkout_ready`, `settlement_function_ready`, `payment_rls_enabled` and `design_bucket_private` all return true. These check the database only. Refresh the site, sign in as a customer, place a new positive-value test order with artwork on staging and open `/orders`. The QPay controls appear on the new pending order. Real invoices still require a verified gateway configuration as described below.
+
+### Shop without a payments table
+
+For an installation of scripts 01–04 without `public.payments`, run the following migrations once, in order, in a staging Supabase SQL editor.
 
 1. [06_catalog.sql](supabase/06_catalog.sql) extends catalog translations, seeds the four families, filters disabled categories, and adds the admin product creation transaction.
 2. [07_checkout.sql](supabase/07_checkout.sql) supports multiple snapshots per product and user. It links private PNGs to order items, seals submitted orders and checks the authenticated buyer, inventory, expected price and request key. It uses the existing pricing and stock triggers.
@@ -20,15 +34,26 @@ On a new Supabase project first apply 01, 02, 03 and 04. Script 05 is optional f
 
 The old two-category schema keeps the original product CRUD path. New types appear as labeled previews until the migrations are applied. Offline preview items cannot be checked out. Change category names and visibility, variant availability and stock at `/admin/products`. New product types and color keys require matching assets and print geometry. The UI intentionally offers only mapped colors.
 
+## Upgrade for accounts and timed orders
+
+For an existing installation with `place_order` and `settle_payment`, apply [the order lifecycle migration](supabase/migrations/20261215084910_order_lifecycle.sql) once in a transaction before deploying this version. Both setup paths above require this migration. Leave existing orders intact. Do not rerun the initial schema or the existing-shop upgrade on an already upgraded database.
+
+- The migration enables Supabase Cron. Check that `ag-expire-orders` is active in [Cron](https://supabase.com/dashboard/project/_/integrations/cron/jobs) and that runs succeed. The database rejects payment after the 20-minute deadline. The job checks every 10 seconds and processes up to 100 expired orders per run. Rows already present at installation keep a null deadline and can be cancelled manually while pending and unpaid.
+- On staging, submit a new order, verify the deadline and cancel from the trash icon. Confirm the record remains in history and reserved quantities return exactly once. Verify that another account cannot cancel it. Check the timeout on a second order with the browser closed. Local tests invoke the SQL command directly with a simulated job registry.
+- Only verified payment settlement moves pending orders to processing. In `/admin/orders`, admins can cancel pending orders, download order files, mark processing orders as shipped and finish shipped orders. `/admin/products` includes inventory filters. Orders refresh automatically while the page is visible.
+- The shop cancels the reservation locally. A Botxon sandbox test for provider-side invoice expiry, late receipts and refunds is still needed before taking real payments.
+
 ## Orders and artwork
 
-A guest cart lasts for the current tab, subject to session storage capacity. Signing in carries the guest cart into checkout. Signing out removes the account cart. Editable design drafts are in React memory for the current visit. Ordered designs are flattened transparent front/back PNG previews at 600 × 700, including when the uploaded source was SVG. The original editable project is not archived. Confirm production resolution and placement against a physical print sample before fulfillment. Solid-background removal works on edge-connected colors, with enclosed details preserved. Busy photos need manual cleanup.
+Account holders can edit their name and phone at `/profile` and open drafts at `/profile/designs`. Each explicit save creates a new version. Private PNG layers and previews go in the customer's drafts folder, with positioning, color and size stored in `custom_designs`. Ordered designs remain viewable as flattened 600 × 700 print previews. Confirm physical print resolution before production. Solid-background removal preserves enclosed details. Busy photos need manual cleanup.
 
-The browser uploads order artwork to the private `custom-designs` bucket before the checkout transaction. A failed submission can leave an unreferenced object. Repeating the same checkout uses the same request key and file names. Review orphaned objects with a trusted server process before cleanup. Pending orders reserve stock at placement. Automatic expiry and cancellation restocking are outside this version.
+A guest cart lasts for the current tab, subject to session storage capacity. Signing in carries the guest cart into checkout. Guest designs stay in memory for the visit. Signing out removes the account cart.
+
+The browser uploads order artwork to the private `custom-designs` bucket before the checkout transaction. A failed submission can leave an unreferenced object. Repeating the same checkout uses the same request key and file names. Review orphaned objects with a trusted server process before cleanup.
 
 ## Vercel and payments
 
-Set the public configuration on Vercel, including real `VITE_CONTACT_EMAIL` and `VITE_CONTACT_PHONE` values in place of the old placeholders. Set the private values only on the server. Use an HTTPS `APP_ORIGIN` with the deployed domain. Run the checkout and account tests against a staging project, including refresh, two different accounts and private design downloads. Vite by itself does not run the serverless functions.
+The public email and phone in [siteInfo.js](src/data/siteInfo.js) can be overridden by `VITE_CONTACT_EMAIL` and `VITE_CONTACT_PHONE`. Keep private values on the server. Use an HTTPS `APP_ORIGIN` with the deployed domain. Run the checkout and account tests against a staging project, including refresh, two different accounts and private design downloads. Vite by itself does not run the serverless functions.
 
 **Keep BOTXON_ENABLED=false until the merchant contract is verified.** The [public Botxon guide](https://botxon.chat/guide) describes merchant setup. The repository and guide did not provide verified endpoint paths or a signature specification. [server/gateway.js](server/gateway.js) isolates the following provisional assumptions for review with the merchant.
 

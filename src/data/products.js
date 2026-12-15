@@ -6,6 +6,14 @@ export const palette = {
   tote: ['natural', 'burgundy', 'gray', 'black'],
 }
 export const categories = Object.keys(palette)
+// Keep historical order lines and installations awaiting the migration readable.
+const originalNames = new Map([
+  ['Классик худи', 'Малгайтай цамц'], ['Худи', 'Малгайтай цамц'],
+  ['Классик футболк', 'Футболк'], ['Классик поло цамц', 'Поло цамц'],
+  ['Оверсайз худи', 'Сул загварын малгайтай цамц'],
+  ['Classic hoodie', 'Hoodie'], ['Classic T-shirt', 'T-shirt'], ['Classic polo', 'Polo shirt'],
+])
+export const productLabel = (name) => originalNames.get(name) || name
 export const colors = {
   black: ['Хар', '#202120'],
   white: ['Цагаан', '#f4f4f2'],
@@ -20,17 +28,17 @@ const samples = [
   [
     'classic-hoodie',
     'hoodie',
-    'Классик худи',
-    'Classic hoodie',
+    'Малгайтай цамц',
+    'Hoodie',
     89000,
-    'Зөөлөн хөвөн даавуун худи. Урд талдаа халаастай.',
+    'Зөөлөн хөвөн даавуун малгайтай цамц. Урд талдаа халаастай.',
     'Soft cotton hoodie with a front pouch pocket.',
   ],
   [
     'classic-t-shirt',
     't-shirt',
-    'Классик футболк',
-    'Classic T-shirt',
+    'Футболк',
+    'T-shirt',
     35000,
     'Дугуй захтай, өдөр тутмын хөвөн футболк.',
     'Everyday cotton tee with a classic crew neck.',
@@ -38,8 +46,8 @@ const samples = [
   [
     'classic-polo',
     'polo',
-    'Классик поло цамц',
-    'Classic polo',
+    'Поло цамц',
+    'Polo shirt',
     55000,
     'Товчтой зах, богино ханцуйтай поло цамц.',
     'Short sleeves with a button placket and soft collar.',
@@ -56,10 +64,10 @@ const samples = [
   [
     'oversize-hoodie',
     'hoodie',
-    'Оверсайз худи',
+    'Сул загварын малгайтай цамц',
     'Oversized hoodie',
     99000,
-    'Сул, чөлөөтэй загвартай худи.',
+    'Сул, чөлөөтэй загвартай малгайтай цамц.',
     'Relaxed fit hoodie with extra room for layering.',
   ],
   [

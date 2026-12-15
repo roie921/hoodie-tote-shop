@@ -225,7 +225,8 @@ insert into rls_results values (default, 'Admin can change stock', 'allowed', pg
      where product_id = (select id from public.products where slug = 'rls-test-admin-product')$q$));
 insert into rls_results values (default, 'Admin can delete a product', 'allowed', pg_temp.attempt(
   $q$delete from public.products where slug = 'rls-test-admin-product'$q$));
-insert into rls_results values (default, 'Admin can change an order status', 'allowed', pg_temp.attempt(
+insert into rls_results values (default, 'Admin direct order changes follow the installed lifecycle rules',
+  case when to_regprocedure('public.change_order_status(uuid,text)') is null then 'allowed' else 'blocked' end, pg_temp.attempt(
   $q$update public.orders set status = 'processing' where id = 'a0a0a0a0-0000-4000-8000-000000000001'$q$));
 insert into rls_results (test, expected, actual)
 select 'Admin does not see private custom designs', '0', count(*)::text from public.custom_designs;

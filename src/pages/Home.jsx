@@ -104,7 +104,7 @@ export default function Home() {
           </h1>
           <p>
             {t(
-              'Худи, футболк, поло цамц, даавуун цүнхэн дээр өөрийн зураг, логог хэвлүүлээрэй.',
+              'Малгайтай цамц, футболк, поло цамц, даавуун цүнхэн дээр өөрийн зураг, логог хэвлүүлээрэй.',
               'Print your artwork on hoodies, T-shirts, polo shirts and canvas totes.',
             )}
           </p>
@@ -122,7 +122,7 @@ export default function Home() {
         <img
           fetchPriority="high"
           src="/images/shop/campaign.webp"
-          alt={t('Уулын зурагтай худи болон даавуун цүнх', 'Hoodie and tote with mountain prints')}
+          alt={t('Уулын зурагтай малгайтай цамц болон даавуун цүнх', 'Hoodie and tote with mountain prints')}
         />
       </section>
       <section className="section">

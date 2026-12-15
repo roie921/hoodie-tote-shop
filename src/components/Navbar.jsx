@@ -69,9 +69,10 @@ export default function Navbar() {
           <span className="mx-1 hidden h-5 border-l border-sand sm:block" />
           <Link
             className="icon"
-            to={user ? '/orders' : '/login'}
+            to={user ? '/profile' : '/login'}
             onClick={close}
-            aria-label={user ? t('orders') : t('login')}
+            aria-label={user ? t('profile') : t('login')}
+            title={user ? t('profile') : t('login')}
           >
             <UserRound />
           </Link>
@@ -102,6 +103,7 @@ export default function Navbar() {
       {open && (
         <nav className="wrap navlinks flex flex-col py-6 lg:hidden">
           {links}
+          {user && <Link onClick={close} to="/profile">{t('profile')}</Link>}
           <Link onClick={close} to={user ? '/orders' : '/login'}>
             {user ? t('orders') : t('login')}
           </Link>

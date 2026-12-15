@@ -1,4 +1,5 @@
-import { useCart, useDesigns, useProducts } from '../hooks/store'
+import { useAuth, useCart, useDesigns, useProducts } from '../hooks/store'
+import { persistDesign } from '../utils/savedDesigns'
 import { useUI } from '../hooks/useUI'
 import { constrain, cutout } from '../utils/artwork'
 import { Upload, Eraser } from 'lucide-react'
@@ -54,6 +55,7 @@ function exportSide(canvas, multiplier) {
 // Finds the product from the URL, then shows the editor.
 function DesignEditor() {
   const { t } = useUI()
+  const { user } = useAuth()
   const { productId } = useParams()
   const { getProductById, loading } = useProducts()
   const product = getProductById(productId)
@@ -71,7 +73,7 @@ function DesignEditor() {
     )
   }
 
-  return <DesignEditorContent key={product.id} product={product} />
+  return <DesignEditorContent key={product.id + (user?.id || '')} product={product} />
 }
 
 function DesignEditorContent({ product }) {
@@ -84,6 +86,8 @@ function DesignEditorContent({ product }) {
     quantity: searchParams.get('quantity'),
   })
   const { designs, saveDesign } = useDesigns()
+  const { user } = useAuth()
+  const canPersist = user && product.dbId && !product.preview
   const { addItem } = useCart()
 
   const [activeSide, setActiveSide] = useState('front')
@@ -181,7 +185,7 @@ function DesignEditorContent({ product }) {
             if (state.cancelled) return
             created[id].getObjects().forEach((object) => {
               styleObject(object)
-              fit({ target: object })
+              constrain(object, getPrintArea(product.category, id))
             })
             created[id].requestRenderAll()
             refreshPreviews()
@@ -374,9 +378,22 @@ function DesignEditorContent({ product }) {
     }
   }
 
-  const handleSave = () => {
-    saveDesign(product.id, buildDesign())
-    setNotice({ type: 'success', text: ['Загвар түр хадгалагдлаа.', 'Design saved for this visit.'] })
+  const handleSave = async () => {
+    const design = buildDesign()
+    if (!design.images.front && !design.images.back)
+      return setNotice({ type: 'error', text: ['Эхлээд зураг оруулна уу.', 'Upload an image first.'] })
+    saveDesign(product.id, design)
+    if (!canPersist)
+      return setNotice({ type: 'success', text: ['Загвар түр хадгалагдлаа.', 'Design saved for this visit.'] })
+    setWorking(true)
+    try {
+      await persistDesign(user.id, product.dbId, options, design.images, canvasesRef.current)
+      setNotice({ type: 'success', saved: true, text: ['Загварыг бүртгэлд хадгаллаа.', 'Design saved to your account.'] })
+    } catch {
+      setNotice({ type: 'error', text: ['Загварыг бүртгэлд хадгалж чадсангүй. Дахин оролдоно уу.', 'Could not save to your account. Try again.'] })
+    } finally {
+      setWorking(false)
+    }
   }
 
   const handleAddToCart = () => {
@@ -574,8 +591,9 @@ function DesignEditorContent({ product }) {
               {t('add')}
             </button>
             <button type="button" disabled={working} onClick={handleSave} className={secondaryButton}>
-              {t('Загварыг түр хадгалах', 'Save for this visit')}
+              {canPersist ? t('Загвар хадгалах', 'Save design') : t('Загварыг түр хадгалах', 'Save for this visit')}
             </button>
+            {notice?.saved && <Link className="more self-center" to="/profile/designs">{t('designs')} →</Link>}
             <button type="button" disabled={working} onClick={handleReset} className={secondaryButton}>
               {t('Хоёр талыг цэвэрлэх', 'Clear both sides')}
             </button>

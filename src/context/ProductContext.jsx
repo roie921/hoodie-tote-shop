@@ -3,7 +3,7 @@ import { useRemoteLoad } from '../hooks/useRemoteLoad'
 import { useCallback, useState } from 'react'
 import { supabase } from '../lib/supabaseClient'
 import { useUI } from '../hooks/useUI'
-import { categories, palette, previewRows } from '../data/products'
+import { categories, palette, previewRows, productLabel } from '../data/products'
 
 const examples = previewRows()
 const featured = examples.map((p) => p.slug)
@@ -27,7 +27,7 @@ function normalizeProduct(row, lang) {
     id: row.slug,
     dbId: row.id,
     category,
-    name: translate('name'),
+    name: productLabel(translate('name')),
     description: translate('description'),
     price: row.price,
     colors,
@@ -64,7 +64,7 @@ export function ProductProvider({ children }) {
     .filter((p) => p.colors.length)
     .sort((a, b) => (featured.indexOf(a.id) + 1 || 100) - (featured.indexOf(b.id) + 1 || 100))
   const categoryNames = Object.fromEntries(
-    state.rows.map(({ categories: c }) => [c.slug, (lang === 'en' ? c.name_en : c.name) || t(c.slug)]),
+    state.rows.map(({ categories: c }) => [c.slug, productLabel(lang === 'en' ? c.name_en : c.name) || t(c.slug)]),
   )
   return (
     <ProductContext.Provider

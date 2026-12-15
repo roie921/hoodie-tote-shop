@@ -17,7 +17,7 @@ export default function ProductCard({ product: p, design = false }) {
       <Link className="photo studio relative" to={to}>
         <ProductMockup category={p.category} color={color.id} alt={p.name} />
         {p.preview || !p.variants.some((v) => v.stock_quantity) ? (
-          <span className="absolute left-2 top-2 rounded-full bg-[var(--paper)] px-3 py-1 text-xs">
+          <span className="absolute left-2 top-2 rounded-full bg-(--paper) px-3 py-1 text-xs">
             {p.preview ? t('Жишээ', 'Preview') : t('sold')}
           </span>
         ) : null}

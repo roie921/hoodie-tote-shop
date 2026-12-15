@@ -1,10 +1,11 @@
 import { useProducts } from '../hooks/store'
 import { useRemoteLoad } from '../hooks/useRemoteLoad'
 import { useState, useCallback } from 'react'
-import { Link } from 'react-router-dom'
+import AccountNav from '../components/AccountNav'
+import { Plus, X } from 'lucide-react'
 import { supabase } from '../lib/supabaseClient'
 import { useUI } from '../hooks/useUI'
-import { palette, colors, sizes } from '../data/products'
+import { palette, colors, sizes, productLabel } from '../data/products'
 import { formatPrice } from '../utils/format'
 
 function variantsFor(category, keys, stock) {
@@ -36,7 +37,10 @@ async function addLegacyProduct(product, variants) {
 }
 
 export default function AdminProducts() {
-  const { t } = useUI()
+  const { t, lang } = useUI()
+  const [search, setSearch] = useState('')
+  const [scope, setScope] = useState('all')
+  const [creating, setCreating] = useState(false)
   const { refreshProducts } = useProducts()
   const [rows, setRows] = useState([])
   const [categories, setCategories] = useState([])
@@ -105,6 +109,7 @@ export default function AdminProducts() {
       () => {
         form.reset()
         edit(null)
+        setCreating(false)
       },
     )
   }
@@ -116,13 +121,30 @@ export default function AdminProducts() {
     ['description', t('Тайлбар', 'Description') + ' (MN)'],
     ['description_en', t('Тайлбар', 'Description') + ' (EN)'],
   ]
+  const low = (v) => v.is_active && v.stock_quantity <= 5
+  const variants = rows.flatMap((p) => p.product_variants)
+  const visible = rows.filter((p) =>
+    [p.slug,p.name,p.name_en,productLabel(p.name)].join(' ').toLowerCase().includes(search.toLowerCase().trim())
+    && (scope === 'all' || (scope === 'low' ? p.product_variants.some(low) : scope === 'hidden' ? !p.is_active : p.categories?.slug === scope)),
+  )
   return (
     <main className="wrap py-10 space-y-7">
+      <AccountNav admin />
       <div className="headline">
         <h1 className="title">{t('admin')}</h1>
-        <Link className="more" to="/admin/orders">
-          {t('orders')} →
-        </Link>
+        <button className="btn primary" onClick={() => { edit(null); setCreating(!creating) }}>
+          {creating ? <X /> : <Plus />}{creating ? t('Болих', 'Cancel') : t('Бүтээгдэхүүн нэмэх', 'Add product')}
+        </button>
+      </div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="metric">{t('products')}<strong>{rows.length}</strong></div>
+        <div className="metric">{t('Нийт үлдэгдэл', 'Units in stock')}<strong>{variants.reduce((sum,v) => sum + v.stock_quantity,0)}</strong></div>
+        <button className="metric text-left hover:underline" onClick={() => setScope(scope === 'low' ? 'all' : 'low')}>
+          {t('5 хүртэл үлдсэн хувилбар', 'Variants with ≤5 units')}<strong>{variants.filter(low).length}</strong>
+        </button>
+        <button className="metric text-left hover:underline" onClick={() => setScope(scope === 'hidden' ? 'all' : 'hidden')}>
+          {t('Идэвхгүй бараа', 'Hidden products')}<strong>{rows.filter((p) => !p.is_active).length}</strong>
+        </button>
       </div>
       {legacy && (
         <p role="alert">
@@ -141,7 +163,7 @@ export default function AdminProducts() {
           {message === 'error' ? t('error') : t('Хадгалагдлаа', 'Saved')} ×
         </button>
       )}
-      <form key={editing?.id || 'new'} onSubmit={save} className="panel grid gap-4 md:grid-cols-2">
+      {(editing || creating) && <form key={editing?.id || 'new'} onSubmit={save} className="panel grid gap-4 md:grid-cols-2">
         <h2 className="text-xl font-semibold md:col-span-2">
           {editing ? t('Бүтээгдэхүүн засах', 'Edit product') : t('Бүтээгдэхүүн нэмэх', 'Add product')}
         </h2>
@@ -199,7 +221,7 @@ export default function AdminProducts() {
             </button>
           )}
         </div>
-      </form>
+      </form>}
       <details className="panel">
         <summary className="cursor-pointer font-semibold">{t('category')}</summary>
         {categories.map((c) => (
@@ -240,19 +262,29 @@ export default function AdminProducts() {
           </form>
         ))}
       </details>
-      <h2 className="text-xl font-semibold">
-        {t('products')} ({rows.length})
-      </h2>
-      {rows.map((row) => (
+      <div className="flex flex-wrap items-center gap-3">
+        <h2 className="mr-auto text-xl font-semibold">{t('products')} ({visible.length})</h2>
+        <input className="field sm:max-w-72" type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+          aria-label={t('Бараа хайх', 'Search products')} placeholder={t('Бараа хайх', 'Search products')} />
+        <select value={scope} className="field sm:max-w-64" aria-label={t('Шүүлтүүр', 'Filter')} onChange={(e) => setScope(e.target.value)}>
+          <option value="all">{t('all')}</option>
+          <option value="low">{t('Үлдэгдэл 5 хүртэл', 'Stock ≤5')}</option>
+          <option value="hidden">{t('Идэвхгүй бараа', 'Hidden products')}</option>
+          {categories.map((c) => <option key={c.id} value={c.slug}>{t(c.slug)}</option>)}
+        </select>
+      </div>
+      {!!rows.length && !visible.length && <p>{t('Тохирох бараа алга.', 'No matching products.')}</p>}
+      {visible.map((row) => (
         <article className="panel space-y-4" key={row.id}>
           <div className="flex flex-wrap gap-4 items-center">
-            <strong>{row.name}</strong>
+            <strong>{productLabel((lang === 'en' && row.name_en) || row.name)}</strong>
             <span>{formatPrice(row.price)}</span>
             {!row.is_active && <span>{t('Идэвхгүй', 'Hidden')}</span>}
             <button
               className="more sm:ml-auto"
               onClick={() => {
                 edit(row)
+                setCreating(false)
                 window.scrollTo(0, 0)
               }}
             >
@@ -273,11 +305,12 @@ export default function AdminProducts() {
               {t('remove')}
             </button>
           </div>
-          <details>
+          <details key={scope} open={scope === 'low'}>
             <summary className="cursor-pointer">
               {t('stock')} ({row.product_variants.length})
             </summary>
             {[...row.product_variants]
+              .filter((v) => scope !== 'low' || low(v))
               .sort(
                 (a, b) =>
                   a.color_key.localeCompare(b.color_key) ||
@@ -286,7 +319,7 @@ export default function AdminProducts() {
               .map((v) => (
                 <form
                   className="mt-3 flex flex-wrap items-center gap-3"
-                  key={v.id}
+                  key={v.id + '-' + v.stock_quantity + '-' + v.is_active}
                   onSubmit={(e) => {
                     e.preventDefault()
                     const d = new FormData(e.currentTarget)

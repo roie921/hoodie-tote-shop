@@ -1,6 +1,7 @@
 import { useCart } from '../hooks/store'
 import { useUI } from '../hooks/useUI'
 import { Link } from 'react-router-dom'
+import { Trash2 } from 'lucide-react'
 import ProductMockup from '../components/ProductMockup'
 import { formatPrice } from '../utils/format'
 import { primaryButton } from '../utils/styles'
@@ -92,9 +93,11 @@ function Cart() {
                 <button
                   type="button"
                   onClick={() => removeItem(item.id)}
-                  className="mt-2 text-sm text-stone underline transition hover:text-ink"
+                  className="icon trash mt-2"
+                  aria-label={t('remove') + ' · ' + item.name}
+                  title={t('remove')}
                 >
-                  {t('remove')}
+                  <Trash2 aria-hidden="true" />
                 </button>
               </div>
             </li>

@@ -57,13 +57,14 @@ export function endpoint(action) {
       if (typeof orderId !== 'string' || !/^[0-9a-f-]{36}$/i.test(orderId)) return respond({}, 400)
       const { data: order, error: readError } = await db
         .from('orders')
-        .select('id,total_price,paid_at,request_id,status')
+        .select('id,total_price,paid_at,request_id,status,expires_at')
         .eq('id', orderId)
         .eq('user_id', user.id)
         .maybeSingle()
       if (readError) throw readError
       if (!order?.request_id) return respond({}, 404)
       if (order.paid_at) return respond({ paid: true })
+      if (order.expires_at && Date.parse(order.expires_at) <= Date.now()) return respond({}, 409)
       if (order.status !== 'pending' || order.total_price <= 0) return respond({}, 409)
       const { data: existing, error } = await db
         .from('payments')

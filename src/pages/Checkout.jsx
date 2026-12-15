@@ -142,8 +142,8 @@ export default function Checkout() {
           </p>
           <p className="text-stone text-sm">
             {t(
-              'Захиалга үүссэний дараа төлбөрийн төлөв харагдана.',
-              'Payment status appears after the order is placed.',
+              'Захиалгаа илгээснээс хойш 20 минутын дотор төлбөрөө хийнэ үү. Хугацаа дуусвал захиалга автоматаар цуцлагдана.',
+              'Pay within 20 minutes of placing the order. Unpaid orders are cancelled automatically.',
             )}
           </p>
         </aside>

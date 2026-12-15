@@ -1,6 +1,7 @@
 import { useAuth } from '../hooks/store'
 import { useUI } from '../hooks/useUI'
 import { Navigate, useLocation } from 'react-router-dom'
+import { Fragment } from 'react'
 
 export default function ProtectedRoute({ children, adminOnly = false }) {
   const { user, isAdmin, loading } = useAuth()
@@ -17,5 +18,5 @@ export default function ProtectedRoute({ children, adminOnly = false }) {
         </p>
       </main>
     )
-  return children
+  return <Fragment key={user.id}>{children}</Fragment>
 }

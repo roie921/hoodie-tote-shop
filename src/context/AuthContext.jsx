@@ -50,7 +50,8 @@ export function AuthProvider({ children }) {
       .select('id,full_name,phone,role')
       .eq('id', session.user.id)
       .maybeSingle()
-    if (!error) setProfile(data)
+    if (error) throw error
+    setProfile((current) => current && current.id !== session.user.id ? current : data)
   }
 
   return (
