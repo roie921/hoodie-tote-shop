@@ -36,7 +36,9 @@ export default function Orders({ admin = false }) {
         setRows([])
         return
       }
-      setRows(data)
+      setRows(data.filter((o) => o.status !== 'cancelled').map((o) =>
+        o.status === 'shipped' ? { ...o, status: 'processing' } : o,
+      ))
       setMessage((current) => current === 'error' ? '' : current)
       if (admin) {
         const art = await supabase.rpc('order_artwork')
@@ -67,7 +69,10 @@ export default function Orders({ admin = false }) {
     try {
       const { data, error } = await supabase.rpc('change_order_status', { order_key: orderId, next_status: status })
       if (error) throw error
-      setMessage(data ? 'saved' : 'changed')
+      if (data && status === 'cancelled') {
+        setRows((current) => current.filter((o) => o.id !== orderId))
+        setMessage('removed')
+      } else setMessage(data ? 'saved' : 'changed')
       await load()
       if (data && status === 'cancelled') await products?.refreshProducts?.()
     } catch {
@@ -115,13 +120,13 @@ export default function Orders({ admin = false }) {
     setTimeout(() => URL.revokeObjectURL(link.href), 5000)
   }
   const filtered = rows?.filter((order) => {
-    if (filter === 'active' && ['completed', 'cancelled'].includes(order.status)) return false
-    if (filter === 'history' && !['completed', 'cancelled'].includes(order.status)) return false
+    if (filter === 'active' && order.status === 'completed') return false
+    if (filter === 'history' && order.status !== 'completed') return false
     if (admin && filter !== 'all' && filter !== order.status) return false
     return [order.id, order.recipient_name, order.phone, ...order.order_items.map((i) => productLabel(i.product_name))]
       .join(' ').toLowerCase().includes(search.toLowerCase().trim().replace(/^#/, ''))
   })
-  const tabs = admin ? ['all', ...stages, 'cancelled'] : ['all', 'active', 'history']
+  const tabs = admin ? ['all', ...stages] : ['all', 'active', 'history']
   return (
     <main className="account-page">
       <AccountNav admin={admin} />
@@ -156,10 +161,11 @@ export default function Orders({ admin = false }) {
         <p className="sticky top-20 z-10 p-4 bg-beige rounded-xl" role="status">
           {message === 'disabled' ? t('Онлайн төлбөр одоогоор идэвхгүй байна.', 'Online payments are currently unavailable.')
             : message === 'changed' ? t('Захиалгын төлөв өөрчлөгдсөн байна. Дахин шалгана уу.', 'Order status changed. Please review.')
+            : message === 'removed' ? t('Захиалгыг цуцалж устгалаа.', 'Order cancelled and removed.')
             : message === 'saved' ? t('Захиалгын төлөв шинэчлэгдлээ.', 'Order status updated.') : t(message)}
         </p>
       )}
-      {!rows ? t('loading') : !filtered.length && !message ? (
+      {!rows ? t('loading') : !filtered.length && message !== 'error' ? (
         <div className="panel text-center space-y-4">
           <p>{rows.length ? t('Тохирох захиалга алга.', 'No matching orders.') : t('Захиалга байхгүй.', 'No orders yet.')}</p>
           {!admin && !rows.length && <Link className="btn primary" to="/products">{t('browse')}</Link>}

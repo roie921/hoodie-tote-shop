@@ -142,7 +142,7 @@ test('guest can switch preferences, choose an in-stock variant and reach the sig
   assert.equal(document.querySelector('h1').textContent, 'Sign in')
 })
 
-test('customer can confirm cancellation, see history, and cannot pay for the cancelled order', async (t) => {
+test('confirming cancellation removes the order from active orders and history', async (t) => {
   const { root, load, supabase, MemoryRouter } = await setup(t, 'cancel')
   const { default: Orders } = await load('pages/Orders.jsx')
   const { Preferences } = await load('context/Preferences.jsx')
@@ -174,7 +174,8 @@ test('customer can confirm cancellation, see history, and cannot pay for the can
   await click('Явагдаж буй')
   assert.equal(document.querySelector('article'), null)
   await click('Түүх')
-  assert.match(document.querySelector('article').textContent, /Цуцалсан/)
+  assert.equal(document.querySelector('article'), null)
+  assert.match(document.body.textContent, /цуцалж устгалаа/)
 })
 
 test('profile updates only the signed-in customer, with contact links and guest-only auth links', async (t) => {
@@ -229,7 +230,7 @@ test('admin advances a paid order and filters low stock', async (t) => {
   const { Preferences } = await load('context/Preferences.jsx')
   const { ProductContext, AuthContext } = await load('hooks/store.js')
   const order = { id:'order321', created_at:'2026-06-01', paid_at:'2026-06-01', status:'processing',
-    total_price:1000, order_items:[], recipient_name:'Buyer', address:'Sample', phone:'12345678' }
+    total_price:1000, order_items:[], recipient_name:'Buyer', note:'Front print', phone:'12345678' }
   const products = [2,6].map((n) => ({ id:String(n), name:'Sample '+n, slug:'test-'+n, price:100,
     categories: {slug:'tote'}, is_active:true,
     product_variants:[{id:'v'+n, color_name:'Хар',color_key:'black',stock_quantity:n,is_active:true}] }))
@@ -240,7 +241,7 @@ test('admin advances a paid order and filters low stock', async (t) => {
   })
   t.mock.method(supabase, 'rpc', async (name, params) => {
     if (name === 'order_artwork') return {data:[]}
-    assert.deepEqual(params,{order_key:order.id,next_status:'shipped'})
+    assert.deepEqual(params,{order_key:order.id,next_status:'completed'})
     order.status=params.next_status
     return {data:true}
   })
@@ -250,9 +251,12 @@ test('admin advances a paid order and filters low stock', async (t) => {
       h(AuthContext.Provider, {value:{user:{id:'manager'},isAdmin:true}}, h(Page, {admin:true})))))))
   await render(Orders)
   assert.doesNotMatch(document.body.textContent, /QPay/)
+  assert.doesNotMatch(document.body.textContent, /Хүргэлт/)
+  assert.match(document.body.textContent, /Front print/)
+  assert.equal(document.querySelectorAll('.order-progress li').length, 3)
   await act(async () => document.querySelector('article .btn.primary').click())
-  assert.equal(order.status, 'shipped')
-  assert.match(document.body.textContent,/Хүлээлгэн өгсөн/)
+  assert.equal(order.status, 'completed')
+  assert.equal(document.querySelector('article .btn.primary'), null)
   await render(Products)
   assert.equal(document.querySelectorAll('article').length, 2)
   await act(async () => document.querySelector('button.metric').click())
@@ -288,4 +292,52 @@ test('a saved design stores previews and editable layers separately and cleans u
   insert.mock.mockImplementation(async () => ({error: new Error('Insert failed')}))
   await assert.rejects(save(), /Insert failed/)
   assert.deepEqual(remove.mock.calls[0].arguments[0], paths.slice(5))
+})
+
+test('saved previews use a changeable sample color for orphaned prints and honor stored colors', async (t) => {
+  const { root, load } = await setup(t, 'preview')
+  const { default: DesignCard } = await load('components/DesignCard.jsx')
+  const { Preferences } = await load('context/Preferences.jsx')
+  const row = {
+    products: { name:'Малгайтай цамц', categories:{slug:'hoodie'} }, order_items:[],
+    design_json:{format:'png'}, front:'front.png', back:'back.png', updated_at:'2026-12-15',
+  }
+  const render = (data) => act(async () => root.render(h(Preferences,null,h(DesignCard,{row:data}))))
+  await render(row)
+  const sources = () => [...document.querySelectorAll('.design-tile img')].map((i) => i.getAttribute('src'))
+  assert.deepEqual(sources(), ['/images/shop/hoodie-gray-front.webp','front.png','/images/shop/hoodie-gray-back.webp','back.png'])
+  await act(async () => document.querySelector('[aria-label="Хар"]').click())
+  assert.equal(sources()[2],'/images/shop/hoodie-black-back.webp')
+  const dialog = document.querySelector('dialog')
+  dialog.showModal = () => { dialog.open = true }
+  await act(async () => document.querySelector('.design-tile').click())
+  assert.ok(dialog.open)
+  assert.equal(dialog.querySelector('.print-detail img').getAttribute('src'),'front.png')
+  await act(async () => dialog.querySelectorAll('.chip')[1].click())
+  assert.equal(dialog.querySelector('.print-detail img').getAttribute('src'),'back.png')
+  await render({...row, products:null, design_json:{format:'png',category:'tote',color:'burgundy'}})
+  assert.equal(sources()[0],'/images/shop/tote-burgundy.webp')
+  assert.equal(document.querySelector('.swatch'),null)
+})
+
+test('checkout takes optional print notes without requiring a delivery address', async (t) => {
+  const { root, load, supabase, MemoryRouter } = await setup(t, 'checkout')
+  const { default: Checkout } = await load('pages/Checkout.jsx')
+  const { Preferences } = await load('context/Preferences.jsx')
+  const { AuthContext, ProductContext, CartContext } = await load('hooks/store.js')
+  const auth = {user:{id:'test'},profile:{full_name:'Test',phone:'12345678'}}
+  const cart = { valid:true, items:[{id:'item',variantId:'variant',price:20,quantity:1}], totalPrice:20, clear:t.mock.fn() }
+  const rpc = t.mock.method(supabase,'rpc',async () => ({data:'new-order',error:null}))
+  t.mock.property(globalThis,'FormData',window.FormData)
+  const providers = [[MemoryRouter,{}],[Preferences,{}],[AuthContext.Provider,{value:auth}],
+    [ProductContext.Provider,{value:{refreshProducts:t.mock.fn()}}],[CartContext.Provider,{value:cart}]]
+  await act(async () => root.render(providers.reduceRight((child,[provider,props]) => h(provider,props,child),h(Checkout))))
+  const field = document.querySelector('textarea[name="details"]')
+  assert.equal(field.required,false)
+  assert.equal(document.querySelector('[name="address"]'),null)
+  assert.doesNotMatch(document.body.textContent,/Хүргэлт/)
+  field.value = '  Front logo  '
+  await act(async () => document.querySelector('form').requestSubmit())
+  assert.equal(rpc.mock.calls[0].arguments[1].delivery, 'Front logo')
+  assert.equal(cart.clear.mock.callCount(),1)
 })

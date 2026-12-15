@@ -42,11 +42,10 @@ export default function Checkout() {
     const data = new FormData(event.currentTarget)
     if (
       !data.get('name').trim() ||
-      data.get('address').trim().length < 3 ||
       !/^\+?[0-9]{8,15}$/.test(data.get('phone').replaceAll(' ', ''))
     )
       return setFeedback(
-        t('Нэр, утас, хаягаа шалгана уу.', 'Check your name, phone number and address.'),
+        t('Нэр, утасны дугаараа шалгана уу.', 'Check your name and phone number.'),
       )
     setFeedback('')
     setBusy(true)
@@ -62,10 +61,14 @@ export default function Checkout() {
         request_key: request,
         recipient: data.get('name'),
         contact: data.get('phone').replaceAll(' ', ''),
-        delivery: data.get('address'),
+        // Existing API argument retained for deployed clients. Notes are stored in orders.note.
+        delivery: data.get('details').trim(),
         lines,
       })
-      if (issue) throw issue
+      if (issue) {
+        if (issue.message === 'Checkout cancelled') sessionStorage.removeItem('ag.request')
+        throw issue
+      }
       clear()
       sessionStorage.removeItem('ag.request')
       navigate('/orders', { replace: true })
@@ -108,8 +111,10 @@ export default function Checkout() {
             />
           </label>
           <label className="block">
-            {t('Хүргэлтийн хаяг', 'Delivery address')}
-            <textarea required minLength={3} maxLength={500} name="address" className="field mt-2" />
+            {t('Захиалгын дэлгэрэнгүй мэдээлэл', 'Order details')}
+            <span className="ml-2 text-sm text-stone">{t('(заавал биш)', '(optional)')}</span>
+            <textarea maxLength={500} name="details" className="field mt-2" rows={4}
+              placeholder={t('Хэвлэл, загвартай холбоотой нэмэлт хүсэлтээ бичээрэй.', 'Add any notes about the print or design.')} />
           </label>
           {legacy && (
             <p role="status">
@@ -120,8 +125,8 @@ export default function Checkout() {
           {(!valid || error) && (
             <p role="alert">
               {t(
-                'Захиалга баталгаажаагүй. Сагс, үлдэгдэл болон хүргэлтийн мэдээллээ шалгаад дахин оролдоно уу.',
-                'Order not confirmed. Check your cart, availability and delivery details before retrying.',
+                'Захиалга баталгаажаагүй. Сагс, үлдэгдэл болон захиалгын мэдээллээ шалгаад дахин оролдоно уу.',
+                'Order not confirmed. Check your cart, availability and order details before retrying.',
               )}
             </p>
           )}
@@ -142,8 +147,8 @@ export default function Checkout() {
           </p>
           <p className="text-stone text-sm">
             {t(
-              'Захиалгаа илгээснээс хойш 20 минутын дотор төлбөрөө хийнэ үү. Хугацаа дуусвал захиалга автоматаар цуцлагдана.',
-              'Pay within 20 minutes of placing the order. Unpaid orders are cancelled automatically.',
+              '20 минутын дотор төлбөрөө хийнэ үү. Хугацаа дуусвал төлөгдөөгүй захиалга автоматаар устна.',
+              'Pay within 20 minutes. Unpaid orders are automatically removed when time runs out.',
             )}
           </p>
         </aside>

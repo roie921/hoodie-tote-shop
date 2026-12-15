@@ -23,8 +23,17 @@ Suggested commit — `feat(account): edit profile and restore private design lay
 - `supabase/migrations/20261215084910_order_lifecycle.sql` sets deadlines, checks status transitions and restores stock. It also protects private drafts and updates sample product names. `.gitignore` excludes CLI cache files.
 - `server/payments.js` checks the order deadline before invoice requests.
 - `src/pages/Checkout.jsx`, `src/pages/Orders.jsx`, `src/components/OrderCard.jsx` and `src/data/orders.js` implement the countdown, cancellation confirmation, progress and history.
-- `src/pages/AdminProducts.jsx` and `src/pages/Orders.jsx` add inventory and order filters, totals and shipping controls.
+- `src/pages/AdminProducts.jsx` and `src/pages/Orders.jsx` add inventory and order filters, totals and completion controls.
 - `src/index.css` styles the account tabs, cards and progress indicator in both themes.
 - `supabase/tests/rls_tests.sql`, `tests/database.test.js` and `tests/storefront.test.js` cover permissions, inventory, deadlines, account and order actions.
 
-Suggested commit — `feat(orders): expire unpaid reservations and track shipping in admin`
+Suggested commit — `feat(orders): expire unpaid reservations and track order progress`
+
+## Print previews and simplified checkout
+
+- `src/components/DesignCard.jsx`, `src/pages/SavedDesigns.jsx` and `src/index.css` show the product behind the print, with an enlarged detail view and side switcher. Older snapshots without a known color use selectable sample colors. The selection has no effect on inventory or print files.
+- `src/pages/Checkout.jsx`, `src/components/OrderCard.jsx`, `src/pages/Orders.jsx`, `src/hooks/useUI.js` and `src/data/orders.js` replace shipping with optional order notes and a three-step progress indicator. Cancellation removes the card from both lists.
+- `supabase/migrations/20261215094116_order_details_and_cancellation.sql` keeps preview metadata on new snapshots and removes cancelled unpaid orders and their lines in the same transaction as inventory restoration.
+- `tests/database.test.js` and `tests/storefront.test.js` cover the migration, cancellation, saved previews, optional notes and admin completion.
+
+Suggested commits — `fix(designs): restore product previews and enlarge print areas`, `feat(orders): replace shipping with notes and remove cancelled orders`

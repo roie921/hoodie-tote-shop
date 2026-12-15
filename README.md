@@ -36,11 +36,12 @@ The old two-category schema keeps the original product CRUD path. New types appe
 
 ## Upgrade for accounts and timed orders
 
-For an existing installation with `place_order` and `settle_payment`, apply [the order lifecycle migration](supabase/migrations/20261215084910_order_lifecycle.sql) once in a transaction before deploying this version. Both setup paths above require this migration. Leave existing orders intact. Do not rerun the initial schema or the existing-shop upgrade on an already upgraded database.
+After either base setup, apply [the order lifecycle migration](supabase/migrations/20261215084910_order_lifecycle.sql) and then [order details and cancellation](supabase/migrations/20261215094116_order_details_and_cancellation.sql). Apply each once in a transaction. Skip previously installed migrations. The second migration removes existing cancelled unpaid orders while leaving pending and completed orders in place.
 
 - The migration enables Supabase Cron. Check that `ag-expire-orders` is active in [Cron](https://supabase.com/dashboard/project/_/integrations/cron/jobs) and that runs succeed. The database rejects payment after the 20-minute deadline. The job checks every 10 seconds and processes up to 100 expired orders per run. Rows already present at installation keep a null deadline and can be cancelled manually while pending and unpaid.
-- On staging, submit a new order, verify the deadline and cancel from the trash icon. Confirm the record remains in history and reserved quantities return exactly once. Verify that another account cannot cancel it. Check the timeout on a second order with the browser closed. Local tests invoke the SQL command directly with a simulated job registry.
-- Only verified payment settlement moves pending orders to processing. In `/admin/orders`, admins can cancel pending orders, download order files, mark processing orders as shipped and finish shipped orders. `/admin/products` includes inventory filters. Orders refresh automatically while the page is visible.
+- On staging, submit an order with a print note and one with no note. Verify that the customer and admin can see the note. The existing RPC parameter `delivery` now carries optional text for `orders.note`. No address is required.
+- Confirm manual and timed cancellation delete the order and lines, return stock exactly once and retain the design. A private hash rejects checkout retries after cancellation. If an unpaid invoice exists, it retains its original reference in `payments.cancelled_order_id` for reconciliation. Paid orders cannot be cancelled. The local test runs the expiry SQL with a simulated job registry.
+- Only verified payment settlement moves pending orders to processing. In `/admin/orders`, admins can cancel pending orders, download order files and complete processing orders. `/admin/products` includes inventory filters. Orders refresh automatically while the page is visible.
 - The shop cancels the reservation locally. A Botxon sandbox test for provider-side invoice expiry, late receipts and refunds is still needed before taking real payments.
 
 ## Orders and artwork

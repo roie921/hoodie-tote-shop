@@ -1,1 +1,1 @@
-export const stages = ['pending', 'processing', 'shipped', 'completed']
+export const stages = ['pending', 'processing', 'completed']

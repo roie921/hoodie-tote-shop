@@ -160,7 +160,7 @@ test('upgrade, original RLS suite, atomic checkout, stock and payment settlement
   await verifyShop(db, t)
 })
 
-test('orders expire server-side, restore stock once, and restrict payment and shipping transitions', async (t) => {
+test('cancellation deletes unpaid orders, restores stock once and keeps designs and receipts', async (t) => {
   const db = await legacyShop(t)
   await db.exec(upgrade)
   // The extension is available on hosted Supabase. Exercise its actual job command in PGlite.
@@ -173,6 +173,12 @@ test('orders expire server-side, restore stock once, and restrict payment and sh
   await db.exec('begin;\n' + migration.replace('create extension if not exists pg_cron;', '') + '\ncommit;')
   const scalar = async (q) => Object.values((await db.query(q)).rows[0])[0]
   const job = await scalar("select command from cron.job where schedule='10 seconds'")
+  // Simulate a cancellation made by the old version before upgrading.
+  const past = await scalar(`insert into orders(user_id,recipient_name,phone,address)
+    values('${oldBuyer}','Test','12345678','Old') returning id`)
+  await db.exec(`update orders set status='cancelled' where id='${past}'`)
+  await db.exec('begin;\n' + sql('migrations/20261215094116_order_details_and_cancellation') + '\ncommit;')
+  assert.equal(await scalar(`select count(*) from orders where id='${past}'`), 0)
   const policies = (await db.exec(sql('tests/rls_tests'))).at(-1).rows
   assert.deepEqual(policies.filter((row) => row.result !== 'PASS'), [])
   assert.equal(await scalar('select expires_at from orders'), null)
@@ -188,7 +194,15 @@ test('orders expire server-side, restore stock once, and restrict payment and sh
   const order = () => scalar(`select place_order(gen_random_uuid(),'A','12345678','Address','${JSON.stringify([line,line])}')`)
   const change = (id, status) => scalar(`select change_order_status('${id}','${status}')`)
   await login(oldBuyer)
-  const first = await order()
+  const requestKey = '30000000-0000-4000-8000-000000000003'
+  const preview = oldBuyer + '/orders/' + requestKey + '/abc-front.png'
+  await db.exec(`insert into storage.objects values('custom-designs','${preview}')`)
+  const submit = () => scalar(`select place_order('${requestKey}','A','12345678','  Print on chest  ',
+     '${JSON.stringify([{...line,front:preview},line])}')`)
+  const first = await submit()
+  assert.equal(await submit(), first)
+  assert.equal(await scalar(`select note from orders where id='${first}'`), 'Print on chest')
+  assert.equal(await scalar(`select address from orders where id='${first}'`), '')
   await db.exec(`insert into storage.objects values('custom-designs','${oldBuyer}/drafts/test/front.png')`)
   assert.equal(await stock(), 18)
   assert.equal(await scalar(`select expires_at=created_at+interval '20 minutes' from orders where id='${first}'`), true)
@@ -199,6 +213,18 @@ test('orders expire server-side, restore stock once, and restrict payment and sh
   assert.equal(await change(first, 'processing'), false)
   assert.equal(await change(first, 'cancelled'), true)
   assert.equal(await change(first, 'cancelled'), false)
+  assert.equal(await stock(), 20)
+  assert.equal(await scalar(`select count(*) from orders where id='${first}'`), 0)
+  assert.equal(await scalar(`select count(*) from order_items where order_id='${first}'`), 0)
+  await assert.rejects(submit(), /Checkout cancelled/)
+  assert.equal(await scalar(`select design_json->>'category' from custom_designs where front_image_path='${preview}'`), 'polo')
+  assert.equal(await scalar(`select design_json->>'color' from custom_designs where front_image_path='${preview}'`),
+    await scalar(`select color_key from product_variants where id='${variant}'`))
+  const noNotes = await scalar(`select place_order(gen_random_uuid(),'Test','12345678','','${JSON.stringify([line])}')`)
+  assert.equal(await scalar(`select note from orders where id='${noNotes}'`), null)
+  await login(admin)
+  assert.equal(await change(noNotes, 'cancelled'), true)
+  await login(oldBuyer)
   assert.equal(await stock(), 20)
   const expired = await order()
   const paid = await order()
@@ -213,7 +239,10 @@ test('orders expire server-side, restore stock once, and restrict payment and sh
   assert.equal(await scalar(job), 1)
   assert.equal(await scalar(job), 0)
   assert.equal(await stock(), 18)
-  assert.equal(await scalar(`select cancel_reason from orders where id='${expired}'`), 'timeout')
+  assert.equal(await scalar(`select count(*) from orders where id='${expired}'`), 0)
+  assert.equal(await scalar(`select count(*) from order_items where order_id='${expired}'`), 0)
+  assert.equal(await scalar("select cancelled_order_id from payments where invoice_id='expired' and order_id is null"), expired)
+  await assert.rejects(scalar(`select settle_payment('expired','${expired}',110000,'MNT')`), /Invoice mismatch/)
   await assert.rejects(db.exec(`insert into payments(order_id,amount) values('${first}',110000)`), /no longer payable/)
   await login(oldBuyer)
   assert.equal(await change(paid, 'cancelled'), false)
@@ -221,9 +250,9 @@ test('orders expire server-side, restore stock once, and restrict payment and sh
   await login(admin)
   assert.equal(await scalar("select count(*) from storage.objects where name like '%/drafts/%'"), 0)
   await assert.rejects(db.exec(`update orders set status='processing' where id='${first}'`), /permission denied/)
-  assert.equal(await change(paid, 'completed'), false)
-  assert.equal(await change(paid, 'shipped'), true)
+  assert.equal(await change(paid, 'shipped'), false)
   assert.equal(await change(paid, 'completed'), true)
+  assert.equal(await scalar(`select completed_at is not null from orders where id='${paid}'`), true)
   assert.equal(await change(paid, 'cancelled'), false)
   assert.equal(await stock(), 18)
 })

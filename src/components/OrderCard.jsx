@@ -8,13 +8,13 @@ import { stages } from '../data/orders'
 function Progress({ order }) {
   const { t, lang } = useUI()
   const step = stages.indexOf(order.status)
-  const dates = [order.created_at, order.paid_at, order.shipped_at, order.completed_at]
+  const dates = [order.created_at, order.paid_at, order.completed_at]
   if (step < 0) return null
   return (
     <ol className="order-progress" aria-label={t('Захиалгын явц', 'Order progress')}>
       {stages.map((key, index) => (
         <li key={key} className={index <= step ? 'reached' : ''} aria-current={step === index ? 'step' : undefined}>
-          <span>{index < step || step === 3 ? <Check size={13} /> : index + 1}</span>
+          <span>{index < step || order.status === 'completed' ? <Check size={13} /> : index + 1}</span>
           {index === 0 ? t('Захиалсан', 'Ordered') : t(key)}
           {dates[index] && <time dateTime={dates[index]}>{new Date(dates[index]).toLocaleDateString(
             lang === 'mn' ? 'mn-MN' : 'en-GB', { month: '2-digit', day: '2-digit' })}</time>}
@@ -51,7 +51,6 @@ export default function OrderCard({ order: o, admin, files, busy, change, pay, a
   const { t, lang } = useUI()
   const [confirm, setConfirm] = useState(false)
   const pending = o.status === 'pending' && !o.paid_at
-  const next = o.status === 'processing' ? 'shipped' : o.status === 'shipped' ? 'completed' : null
   const number = '#' + o.id.slice(0, 8)
   return (
     <article className="panel space-y-5">
@@ -71,7 +70,7 @@ export default function OrderCard({ order: o, admin, files, busy, change, pay, a
       </header>
       {confirm && pending && (
         <div className="p-4 rounded-xl bg-beige" role="group" aria-label={t('cancelOrder')}>
-          <p className="text-sm">{t('Захиалгаа цуцлах уу? Цуцалсан захиалгыг сэргээх боломжгүй.', 'Cancel this order? This cannot be undone.')}</p>
+          <p className="text-sm">{t('Захиалгаа цуцлах уу? Захиалга шууд устна. Хадгалсан загварууд хэвээр үлдэнэ.', 'Cancel this order? It will be deleted immediately. Your saved designs will stay available.')}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button className="btn bg-red-700 text-white" disabled={busy}
               onClick={async () => { await change(o.id, 'cancelled'); setConfirm(false) }}>
@@ -82,10 +81,15 @@ export default function OrderCard({ order: o, admin, files, busy, change, pay, a
         </div>
       )}
       <Progress order={o} />
-      {o.cancel_reason === 'timeout' && <p className="text-sm text-stone">{t('20 минутын дотор төлбөр хийгдээгүй тул автоматаар цуцлагдсан.', 'Automatically cancelled after 20 minutes without payment.')}</p>}
       <p className="text-sm break-words">
-        {o.recipient_name} · <a className="green font-medium" href={'tel:' + o.phone}>{o.phone}</a> · {o.address}
+        {o.recipient_name} · <a className="green font-medium" href={'tel:' + o.phone}>{o.phone}</a>
       </p>
+      {(o.note || o.address) && (
+        <div className="rounded-xl bg-beige px-4 py-3 text-sm">
+          <p className="font-semibold">{t('Захиалгын дэлгэрэнгүй мэдээлэл', 'Order details')}</p>
+          <p className="mt-1 whitespace-pre-wrap break-words">{o.note || o.address}</p>
+        </div>
+      )}
       <div className="space-y-3">
         {o.order_items.map((i) => {
           const art = files.find((f) => f.line_id === i.id)
@@ -117,9 +121,9 @@ export default function OrderCard({ order: o, admin, files, busy, change, pay, a
           </div>}
         </Remaining>
       )}
-      {admin && next && <button className="btn primary" disabled={busy}
-        onClick={() => { if (window.confirm(number + ' → ' + t(next) + '?')) change(o.id, next) }}>
-        {next === 'shipped' ? t('Хүргэлтэд гаргах', 'Mark as shipped') : t('Хүлээлгэн өгсөн', 'Mark as delivered')}<ArrowRight />
+      {admin && o.status === 'processing' && <button className="btn primary" disabled={busy}
+        onClick={() => { if (window.confirm(number + ' → ' + t('completed') + '?')) change(o.id, 'completed') }}>
+        {t('Захиалга дуусгах', 'Complete order')}<ArrowRight />
       </button>}
     </article>
   )
